@@ -402,7 +402,16 @@ static void AHI_ThreadInit(_THIS)
 
 	mp = &hidden->thread_audio_mp;
 	mp->mp_SigTask = task = FindTask(NULL);
+
+	/* AllocSignal returns -1 when every bit is taken, and mp_SigBit then feeds
+	   1 << mp_SigBit in the Wait().  Fall back the way SDL_syssem.c:188-192
+	   already does in this library. */
 	mp->mp_SigBit  = AllocSignal(-1);
+	if (mp->mp_SigBit == -1)
+	{
+		mp->mp_SigBit = SIGBREAKB_CTRL_E;
+		SetSignal(1 << SIGBREAKB_CTRL_E, 0);
+	}
 	hidden->ctrl_req.ahir_Std.io_Message.mn_ReplyPort = mp;
 
 	CopyMemPPC(&hidden->ctrl_req, &hidden->audio_req[0], sizeof(struct AHIRequest));

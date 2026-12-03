@@ -60,17 +60,28 @@ static void set_best_resolution(_THIS, int width, int height)
 	D(bug(" depth %ld display id %ld \n",depth,idok));
 	if(idok!=INVALID_ID)
 	{
-		if(SDL_Display)
-		{
-			if(currently_fullscreen)
-				CloseScreen(SDL_Display);
-			else
-				UnlockPubScreen(NULL,SDL_Display);
-		}
-		SDL_Display=GFX_Display=OpenScreenTags(NULL,SA_Width,width,SA_Height,height,
+		struct Screen *newscreen;
+
+		/* Open the new screen before giving up the old one.  Closing first and
+		   then failing to open would leave SDL_Display NULL with the previous
+		   screen already gone, and this function is void: its one caller has no
+		   way to find out and does not test SDL_Display afterwards. */
+		newscreen=OpenScreenTags(NULL,SA_Width,width,SA_Height,height,
 											SA_Depth,depth,SA_DisplayID,idok,
 											SA_ShowTitle,FALSE,
 											TAG_DONE);
+
+		if(newscreen)
+		{
+			if(SDL_Display)
+			{
+				if(currently_fullscreen)
+					CloseScreen(SDL_Display);
+				else
+					UnlockPubScreen(NULL,SDL_Display);
+			}
+			SDL_Display=GFX_Display=newscreen;
+		}
 	}
 }
 
@@ -147,10 +158,13 @@ int CGX_GetVideoModes(_THIS)
 						nmodes++;
 
 						SDL_modelist = (SDL_Rect **)realloc(SDL_modelist,(nmodes+1)*sizeof(SDL_Rect *));
-						SDL_modelist[nmodes]=NULL;
 
 						if ( SDL_modelist )
 						{
+							/* This write used to sit above the test, so a
+							   failed realloc stored through a null pointer. */
+							SDL_modelist[nmodes]=NULL;
+
 							SDL_modelist[nmodes-1] = (SDL_Rect *)malloc(sizeof(SDL_Rect));
 
 							if ( SDL_modelist[nmodes-1] == NULL )
