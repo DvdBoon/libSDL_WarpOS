@@ -278,6 +278,13 @@ int CGX_FillHWRect(_THIS,SDL_Surface *dst,SDL_Rect *dstrect,Uint32 color)
 			        RectFill(&temprp,dstrect->x,dstrect->y,dstrect->w + dstrect->x ,dstrect->h + dstrect->y);
 					this->screen->hwdata->lock=LockBitMapTags(temprp.BitMap,LBMI_BASEADDRESS,(ULONG)&this->screen->pixels,
 					TAG_DONE);
+
+					/* Same as in CGX_NormalUpdate: a failed re-lock must not
+					   leave pixels pointing at released memory.  The fill
+					   itself succeeded, so this still returns 0. */
+					if (!this->screen->hwdata->lock)
+						this->screen->pixels=NULL;
+
 		    return 0;
 			}
 			SetAPen(&temprp,color);

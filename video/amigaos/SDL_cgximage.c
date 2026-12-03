@@ -521,6 +521,17 @@ static void CGX_NormalUpdate(_THIS, int numrects, SDL_Rect *rects)
 			}
 		 this->screen->hwdata->lock=LockBitMapTags(this->hidden->bmap,LBMI_BASEADDRESS,(ULONG)&this->screen->pixels,
 								LBMI_BYTESPERROW,(ULONG)&destpitch,TAG_DONE);
+
+		 /* If that re-lock failed, pixels still holds the address UnLockBitMap
+		    above has already released, and nothing will re-derive it while the
+		    caller's lock is outstanding: CGX_LockHWSurface only fills pixels
+		    when hwdata->lock is NULL, and SDL_LockSurface skips straight to
+		    ++surface->locked once the surface is already locked.  This function
+		    is void and cannot report, so clear pixels: a write through NULL is
+		    found at once, a write into an unlocked bitmap is not. */
+		 if (!this->screen->hwdata->lock)
+			 this->screen->pixels=NULL;
+
 		 return;
 		}
         for ( i=0; i<numrects; ++i ) {
@@ -889,6 +900,12 @@ void CGX_RefreshDisplay(_THIS)
 
 					this->screen->hwdata->lock=LockBitMapTags(this->hidden->bmap,LBMI_BASEADDRESS,(ULONG)&this->screen->pixels,
 					LBMI_BYTESPERROW,(ULONG)&destpitch,TAG_DONE);
+
+					/* Same as in CGX_NormalUpdate: a failed re-lock must not
+					   leave pixels pointing at released memory. */
+					if (!this->screen->hwdata->lock)
+						this->screen->pixels=NULL;
+
 		 return;
 		}
 		if (this->hidden->bmap)
