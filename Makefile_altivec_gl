@@ -36,7 +36,7 @@ GOBJS = audio/SDL_audio.o audio/SDL_audiocvt.o audio/SDL_mixer.o audio/SDL_wave.
 	thread/amigaos/SDL_syscond.o video/amigaos/SDL_cgxvideo.o video/amigaos/SDL_cgxmodes.o video/amigaos/SDL_cgximage.o video/amigaos/SDL_amigaevents.o \
 	video/amigaos/SDL_amigamouse.o video/amigaos/SDL_cgxgl.o video/amigaos/SDL_cgxwm.o \
 	video/amigaos/SDL_cgxyuv.o video/amigaos/SDL_cgxaccel.o video/amigaos/SDL_cgxgl_wrapper.o \
-	video/SDL_gamma.o stdlib/SDL_stdlib.o stdlib/SDL_string.o stdlib/SDL_malloc.o stdlib/SDL_getenv.o
+	video/SDL_gamma.o stdlib/SDL_stdlib.o stdlib/SDL_string.o stdlib/SDL_malloc.o stdlib/SDL_getenv.o stdlib/SDL_iconv.o
 
 VOBJS = video/amigaos/SDL_cgxwm_68k.o video/amigaos/SDL_amigaevents_68k.o audio/amigaos/SDL_wait_68k.o
 
