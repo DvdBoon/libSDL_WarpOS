@@ -69,19 +69,24 @@
 
 #define HAVE_STRLCAT 1
 #define HAVE_STRDUP 1
-#define HAVE__STRUPR 1
-#define HAVE__STRLWR 1
+/* These seven were defined, claiming the MSVC functions _strupr, _strlwr,
+   _ltoa, _uitoa, _ultoa, _i64toa and _ui64toa exist.  None of them does, so
+   SDL_stdinc.h mapped SDL_strupr and friends onto undefined symbols and any
+   caller failed to link.  Undefined, so stdlib/SDL_string.c's own versions
+   are compiled in instead. */
+#undef HAVE__STRUPR
+#undef HAVE__STRLWR
 #define HAVE_INDEX 1
 #define HAVE_STRCHR 1
 #define HAVE_STRRCHR 1
 #define HAVE_STRSTR 1
 #define HAVE_ITOA 1
-#define HAVE__LTOA 1
-#define HAVE__UITOA 1
-#define HAVE__ULTOA 1
+#undef HAVE__LTOA
+#undef HAVE__UITOA
+#undef HAVE__ULTOA
 #define HAVE_STRTOL 1
-#define HAVE__I64TOA 1
-#define HAVE__UI64TOA 1
+#undef HAVE__I64TOA
+#undef HAVE__UI64TOA
 #define HAVE_STRTOLL 1
 #define HAVE_STRTOD 1
 #define HAVE_ATOI 1
