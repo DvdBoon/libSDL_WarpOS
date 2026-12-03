@@ -51,7 +51,7 @@ extern struct JoyData *myjoydata;
 
 /* The translation tables from an Amiga keysym to a SDL keysym */
 static SDLKey MISC_keymap[256];
-SDL_keysym *amiga_TranslateKey(int code, int qual, SDL_keysym *keysym, int rawkey);
+SDL_keysym *amiga_TranslateKey(int code, int qual, SDL_keysym *keysym, int rawkey, int rawkeyuni);
 struct IOStdReq *ConReq=NULL;
 struct MsgPort *ConPort=NULL;
 
@@ -74,6 +74,7 @@ static int amiga_DispatchEvent(_THIS, struct MsgStruct event)
 	int code = event.Code;
 	int qualifier = event.Qualifier;
 	int rawkey = event.Rawkey;
+	int rawkeyuni = event.RawkeyUni;
 	int mousex = event.MouseX;
 	int mousey = event.MouseY;
 	int posted;
@@ -210,7 +211,7 @@ static int amiga_DispatchEvent(_THIS, struct MsgStruct event)
              		if( !(code&IECODE_UP_PREFIX) )
 		    	{
 				SDL_keysym keysym;
-				posted = SDL_PrivateKeyboard(SDL_PRESSED, amiga_TranslateKey(code, qualifier, &keysym, rawkey));
+				posted = SDL_PrivateKeyboard(SDL_PRESSED, amiga_TranslateKey(code, qualifier, &keysym, rawkey, rawkeyuni));
 		    	}
 
 		    	else
@@ -223,19 +224,19 @@ static int amiga_DispatchEvent(_THIS, struct MsgStruct event)
 				/* Check to see if this is a repeated key */
 				/*  if ( ! X11_KeyRepeat(SDL_Display, &xevent) )  */
 
-				posted = SDL_PrivateKeyboard(SDL_RELEASED, amiga_TranslateKey(code, qualifier, &keysym, rawkey));
+				posted = SDL_PrivateKeyboard(SDL_RELEASED, amiga_TranslateKey(code, qualifier, &keysym, rawkey, rawkeyuni));
 				
 				//
 				if (SDL_TranslateUNICODE)  // fix when press a key and release qualifier before key.key is repeat endless without that fix
 				{
 					posted = SDL_PrivateKeyboard(SDL_RELEASED,
-						amiga_TranslateKey(code,IEQUALIFIER_RSHIFT, &keysym, rawkey));	
+						amiga_TranslateKey(code,IEQUALIFIER_RSHIFT, &keysym, rawkey, rawkeyuni));	
 					posted = SDL_PrivateKeyboard(SDL_RELEASED,
-						amiga_TranslateKey(code,IEQUALIFIER_RALT, &keysym, rawkey));
+						amiga_TranslateKey(code,IEQUALIFIER_RALT, &keysym, rawkey, rawkeyuni));
               				posted = SDL_PrivateKeyboard(SDL_RELEASED,
-						amiga_TranslateKey(code,IEQUALIFIER_CONTROL, &keysym, rawkey));
+						amiga_TranslateKey(code,IEQUALIFIER_CONTROL, &keysym, rawkey, rawkeyuni));
 					posted = SDL_PrivateKeyboard(SDL_RELEASED,
-						amiga_TranslateKey(code, 0, &keysym, rawkey));
+						amiga_TranslateKey(code, 0, &keysym, rawkey, rawkeyuni));
          			}
 				//
 		    	}
@@ -249,7 +250,7 @@ static int amiga_DispatchEvent(_THIS, struct MsgStruct event)
 				{
 					SDL_keysym keysym;
 
-					amiga_TranslateKey(code & ~IECODE_UP_PREFIX, qualifier, &keysym, rawkey);
+					amiga_TranslateKey(code & ~IECODE_UP_PREFIX, qualifier, &keysym, rawkey, rawkeyuni);
 
 					if (code > 0x7f || !this->hidden->oldkey || this->hidden->oldkey != keysym.sym)
 					{
@@ -405,7 +406,7 @@ void amiga_InitOSKeymap(_THIS)
 	}
 }
 
-SDL_keysym *amiga_TranslateKey(int code, int qual, SDL_keysym *keysym, int rawkey)
+SDL_keysym *amiga_TranslateKey(int code, int qual, SDL_keysym *keysym, int rawkey, int rawkeyuni)
 {
 	ULONG key, unicode;
 	WORD actual = -1;
@@ -483,7 +484,9 @@ SDL_keysym *amiga_TranslateKey(int code, int qual, SDL_keysym *keysym, int rawke
 
 	if (SDL_TranslateUNICODE) 
 	{
-		unicode = keysym->sym;
+		/* rawkeyuni is MapRawKey'ed WITH the modifiers, rawkey without.
+		   keysym.sym is modifier-independent, so it cannot supply this. */
+		unicode = rawkeyuni ? rawkeyuni : keysym->sym;
 
 		if (unicode > 255)
 			unicode = 0;

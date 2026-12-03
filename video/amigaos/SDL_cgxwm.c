@@ -202,7 +202,26 @@ void CGX_UniconifyWindow(_THIS)
 }
 
 extern struct InputEvent *InputHandler (struct InputEvent *event, SDL_VideoDevice *this);
-static struct Interrupt	Handler		= { { NULL, NULL, 0, 55, "WarpOS SDL Input Lock" }, NULL, (VOID (*)())&InputHandler };
+
+/* ln_Name and is_Code are set in CGX_LockInput, not here.
+ *
+ * struct Interrupt is a 68k OS structure and stays pack(2) -- the layout is
+ * what input.device reads, so it must not change.  But pack(2) puts ln_Name
+ * at offset 10 and is_Code at offset 18, neither 4-byte aligned, and a
+ * 32-bit pointer at a 2-byte-aligned offset in static data cannot be
+ * relocated under -mrelocatable: the assembler refuses with "relocation
+ * cannot be done when using -mrelocatable" on exactly those two words.
+ *
+ * Measured: the identical struct unpacked (ln_Name at offset 12) compiles,
+ * packed it fails with 2 errors, and packed with these two fields assigned
+ * at runtime compiles.  Nothing about the extern linkage of InputHandler is
+ * involved -- an extern function pointer in static data compiles on its own.
+ *
+ * This matters because the whole point of rebuilding is ADDR16_HA/LO = 0:
+ * ld writes hunk directly, and hunk has no relocation that patches a 16-bit
+ * half.  The installed libSDL.a carries 1260 HA / 1709 LO.
+ */
+static struct Interrupt	Handler		= { { NULL, NULL, 0, 55, NULL }, NULL, NULL };
 static struct IOStdReq *ioreq 		= NULL;
 
 static void CGX_LockInput(_THIS)
@@ -225,6 +244,9 @@ static void CGX_LockInput(_THIS)
 
 			   this->hidden->grabbing_input = 1;
 
+			   /* set here, not in the initialiser: see the note at Handler */
+			   Handler.is_Node.ln_Name = "WarpOS SDL Input Lock";
+			   Handler.is_Code         = (VOID (*)())&InputHandler;
 			   Handler.is_Data = this;
 			   req->io_Command = IND_ADDHANDLER;
 			   req->io_Data = &Handler;

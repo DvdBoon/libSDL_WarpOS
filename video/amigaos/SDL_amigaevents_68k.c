@@ -28,9 +28,18 @@ static char rcsid =
 #include "SDL_amigaevents_c.h"
 #include <intuition/intuition.h>
 #include <exec/avl.h>
+#ifdef __VBCC__
 #include <inline/exec_protos.h>
 #include <inline/lowlevel_protos.h>
 #include <inline/keymap_protos.h>
+#else
+/* The ndk-include/inline/*_protos.h headers are vbcc syntax -- their
+   prototypes use __reg("a6"), which bebbo's gcc cannot parse
+   (inline/lowlevel_protos.h:15 among them).  proto/*.h is the gcc form. */
+#include <proto/exec.h>
+#include <proto/lowlevel.h>
+#include <proto/keymap.h>
+#endif
 
 #define JP_ANALOGUE_PORT_MAGIC (1<<16) /* port offset to force analogue readout */
 #define MAX_JOYSTICKS 4 /* lowlevel.library is limited to 4 ports */
@@ -67,8 +76,16 @@ static int PortIndex68k(int index)
 	return index;
 }
 
-int GetMessages68k(__reg("a1") struct MsgPort *port, __reg("a0") struct MsgStruct *msg, __reg("a2") struct JoyData *myjoydata, __reg("d0") int maxmsg, 
+/* Called from PPC through Run68K with these registers loaded, so the
+   convention is part of the interface.  vbcc puts __reg("a1") before the
+   parameter, gcc puts asm("a1") after it. */
+#ifdef __VBCC__
+int GetMessages68k(__reg("a1") struct MsgPort *port, __reg("a0") struct MsgStruct *msg, __reg("a2") struct JoyData *myjoydata, __reg("d0") int maxmsg,
 	__reg("a3") ULONG unicode)
+#else
+int GetMessages68k(struct MsgPort *port asm("a1"), struct MsgStruct *msg asm("a0"), struct JoyData *myjoydata asm("a2"), int maxmsg asm("d0"),
+	ULONG unicode asm("a3"))
+#endif
 {
 	int z, i = 0;
 	struct IntuiMessage *imsg;
@@ -103,22 +120,42 @@ int GetMessages68k(__reg("a1") struct MsgPort *port, __reg("a0") struct MsgStruc
 			msg[i].MouseY = imsg->MouseY;
 			msg[i].Qualifier = imsg->Qualifier;
 
+			/* keysym.sym must NOT depend on the modifiers, keysym.unicode
+			   must.  One MapRawKey result cannot serve both fields, so map
+			   twice: stripped for the sym, as-pressed for the unicode.  The
+			   second call is only paid for when the app asked for unicode --
+			   which is what SDL_TranslateUNICODE arrives in A3 for, and was
+			   never read before.  The two fields are cleared for every
+			   message because events[] is an uninitialised stack array. */
+			msg[i].Rawkey    = 0;
+			msg[i].RawkeyUni = 0;
+
 			if(msg[i].Class == IDCMP_RAWKEY)
 			//if(msg[i].Class == IDCMP_RAWKEY && imsg->Code & ~IECODE_UP_PREFIX)
 			{
 				ie.ie_Class = IECLASS_RAWKEY;
 				ie.ie_SubClass = 0;
 				ie.ie_Code = imsg->Code & ~(IECODE_UP_PREFIX);
-				ie.ie_Qualifier = imsg->Qualifier;
 				ie.ie_EventAddress = NULL;
+
+				ie.ie_Qualifier = imsg->Qualifier &
+					~(IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT | IEQUALIFIER_CAPSLOCK |
+					  IEQUALIFIER_CONTROL | IEQUALIFIER_LALT | IEQUALIFIER_RALT);
 
 				result = MapRawKey(&ie, buf, BUFFERLEN, 0);
 
-				if (result != 1 )
-					msg[i].Rawkey = 0;
-
-				else
+				if (result == 1)
 					msg[i].Rawkey = buf[0];
+
+				if (unicode)
+				{
+					ie.ie_Qualifier = imsg->Qualifier;
+
+					result = MapRawKey(&ie, buf, BUFFERLEN, 0);
+
+					if (result == 1)
+						msg[i].RawkeyUni = buf[0];
+				}
 			}
 
 			i++;

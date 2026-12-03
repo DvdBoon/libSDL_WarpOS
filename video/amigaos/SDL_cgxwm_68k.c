@@ -37,10 +37,15 @@ static char rcsid =
 #include <proto/icon.h>
 #include <intuition/intuitionbase.h>
 
+/* input.device calls this directly with the event in a0 and the device in
+   a1, so the register convention is required and it must not be static --
+   the PPC side needs its address.  The old #else arm was both: plain stack
+   convention and static, which would have produced a silently broken
+   handler under any non-vbcc compiler. */
 #ifdef __VBCC__
 struct InputEvent *InputHandler(__reg("a0") struct InputEvent *event, __reg("a1") SDL_VideoDevice *this) //must be 68k....
 #else
-static struct InputEvent *InputHandler( struct InputEvent *event, SDL_VideoDevice *this) //must be 68k....
+struct InputEvent *InputHandler( struct InputEvent *event asm("a0"), SDL_VideoDevice *this asm("a1")) //must be 68k....
 #endif
 
 {

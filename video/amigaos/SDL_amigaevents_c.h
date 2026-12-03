@@ -39,7 +39,8 @@ struct MsgStruct {
   ULONG Class;
   UWORD Code;
   UWORD Qualifier;
-  UWORD Rawkey;
+  UWORD Rawkey;		/* MapRawKey WITHOUT the modifiers -> keysym.sym */
+  UWORD RawkeyUni;	/* MapRawKey WITH them -> keysym.unicode */
   WORD MouseX;
   WORD MouseY;
 };

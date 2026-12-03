@@ -61,7 +61,10 @@ static char rcsid =
 
 #pragma pack(pop)
 
-#include "../../mydebug.h"
+/* <> with -I. rather than "../../": m68k-amigaos-gcc 6.5.0b does not resolve
+   a quoted include with two or more ".." levels -- measured, one level works
+   and two never do, and no -I rescues it.  ppc-morphos-gcc resolves both. */
+#include <mydebug.h>
 #include "SDL_mouse.h"
 #include "../SDL_sysvideo.h"
 
