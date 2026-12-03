@@ -95,8 +95,12 @@ Uint32 SDL_Swap2x16_b(Uint32 x)
 {
 #if defined(WARPOS)
 	Uint32 resultx;
-	Uint32 dummy;
-	__asm__("rlwinm %2,%1,8,0,31\n\trlwimi %2,%1,24,8,15\n\trlwimi %2,%1,24,24,31\n\tmr %0,%2\n" : "=r" (resultx) : "r" (x), "r" (dummy));
+	/* The result is built in %0 directly.  It used to go through a scratch
+	   passed as a third operand with an "r" input constraint, which gcc is
+	   entitled to assume the asm does not modify -- and that asm wrote to it.
+	   "=&r" is the early clobber: %0 is written before the last read of %1. */
+	__asm__("rlwinm %0,%1,8,0,31\n\trlwimi %0,%1,24,8,15\n\trlwimi %0,%1,24,24,31\n"
+	        : "=&r" (resultx) : "r" (x));
 	return resultx;
 #else	
 	__asm__("rorw #8,%0\n\tswap %0\n\trorw #8,%0\n\tswap %0\t\n" : "=d" (x) :  "0" (x) : "cc");
@@ -856,7 +860,12 @@ static void CGX_NormalUpdate(_THIS, int numrects, SDL_Rect *rects)
  // need on toggle fullscreen
 void CGX_RefreshDisplay(_THIS)
 {
-	int i,format,customroutine=0,swap_required=0;
+	/* format is set below for BytesPerPixel 3 and 4, and left alone for 1 and
+	   2, which set customroutine instead so that format is never read.  The
+	   switch has no default, so an unexpected BytesPerPixel would reach the
+	   USE_WPA call with format unset; SDL only produces 1..4, so initialise it
+	   rather than add a case for a value that cannot occur. */
+	int i,format=RECTFMT_RAW,customroutine=0,swap_required=0;
 	
 	unsigned char *bm_address;
 		Uint32	destpitch;
