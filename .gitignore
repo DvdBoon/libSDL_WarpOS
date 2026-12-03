@@ -1,0 +1,11 @@
+# Build output.
+#
+# *.o   objects, both the PPC ones and the three 68k hunk ones
+# *.a   the library itself (libSDL.a, libSDL_wos.a)
+# *.go  vlink's old ELF wraps -- no longer produced, ignored so an older
+#       checkout does not leave them staged
+# *.ll  output of the %.ll: %.s rule
+*.o
+*.a
+*.go
+*.ll
