@@ -102,7 +102,7 @@
 #undef HAVE_CLOCK_GETTIME
 #undef HAVE_SIGNAL_H
 #undef HAVE_UNSETENV
-#undef HAVE_PUTENV
+#define HAVE_PUTENV 1
 #undef HAVE_SETJMP
 
 /* Enable various audio drivers */
