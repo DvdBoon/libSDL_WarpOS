@@ -8,8 +8,22 @@ SDK ?= /gg/ppc-warpos
 CC   := ppc-morphos-gcc
 AS := as
 LD := ld
-AR   := ar
-RL   := ranlib
+
+# AR and RL come from the PATCHED binutils -- the same tree as the hunk-writing
+# linker -- not from PATH.  Bare `ar`/`ranlib` resolved to /usr/bin/ar here, the
+# host tools, which is not what the comment above asks for.
+#
+# --target=elf32-powerpc on the archive step: `ar` takes the output format from
+# its FIRST member, and in the patched binutils' `amiga` target an archive is an
+# Amiga HUNK LIBRARY (bfd/amigaos.c -- amiga_archive_p calls parse_archive_units,
+# a hunk-unit scanner).  Measured: creating an archive with a 68k object first and
+# no --target gives a file starting 00 00 03 e7 (HUNK_UNIT) that `ar t` reads as 0
+# members.  The rule below lists $(GOBJS) before $(VOBJS) so an ELF object is
+# first anyway, but --target makes that independent of the order.
+BINUTILS ?= /home/dennis/bu-ppc-build/binutils
+AR   := $(BINUTILS)/ar
+RL   := $(BINUTILS)/ranlib
+ARFLAGS_TARGET ?= --target=elf32-powerpc
 
 # The three *_68k.c files must be 68k code: InputHandler is called by
 # input.device, GetMessages68k and Wait68k through Run68K.
@@ -53,7 +67,7 @@ all: libSDL.a
 
 libSDL.a: $(GOBJS) $(VOBJS)
 	-rm -f libSDL.a
-	$(AR) cru libSDL.a $(GOBJS) $(VOBJS)
+	$(AR) $(ARFLAGS_TARGET) cru libSDL.a $(GOBJS) $(VOBJS)
 	$(RL) libSDL.a
 
 clean:
