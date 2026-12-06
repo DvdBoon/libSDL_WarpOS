@@ -61,6 +61,7 @@ Uint32 RunThread(char *args __asm("a0") )
 #endif
 {
 	struct Task *Father;
+	SDL_Thread  *Info;
 
 #ifndef SHARED_LIB
 #ifdef WARPOS
@@ -89,8 +90,19 @@ Uint32 RunThread(char *args __asm("a0") )
 	D(bug("Received data: %lx, father:%lx\n", data, data->wait));
 	Father=data->wait;
 
+	/* `info' must be read HERE, not after the call.  SDL_RunThread signals
+	 * the parent with CTRL_E as soon as it has copied the arguments, and
+	 * the parent answers that by doing SDL_free(args) (SDL_thread.c), so
+	 * `data' is dangling by the time SDL_RunThread returns -- `Father' is
+	 * cached above for exactly the same reason.  The SDL_Thread itself
+	 * lives until SDL_WaitThread frees it, so it is safe to touch. */
+	Info=data->info;
+
 	SDL_RunThread(data);
 	D(bug("Thread exited, signaling father (%lx)...\n",Father));
+	/* Order matters: the flag must be visible BEFORE the signal, so a
+	 * parent woken by CTRL_F always sees `exited' set. */
+	Info->exited=1;
 	Signal(Father,SIGBREAKF_CTRL_F);
 	D(bug("Thread with data %lx ended\n",data));
 	return(0);
@@ -104,12 +116,15 @@ Uint32 RunTheThread(void)
 {
 	thread_args *data=(thread_args *)atol((char *)REG_A0);
 	struct Task *Father;
+	SDL_Thread  *Info;
 
 	D(bug("Received data: %lx\n",data));
 	Father=data->wait;
+	Info=data->info;		/* before SDL_RunThread; see RunThread above */
 
 	SDL_RunThread(data);
 
+	Info->exited=1;			/* must precede the signal */
 	Signal(Father,SIGBREAKF_CTRL_F);
 	D(bug("Thread with data %lx ended\n",data));
 	return(0);
@@ -207,8 +222,49 @@ Uint32 SDL_ThreadID(void)
 
 void SDL_SYS_WaitThread(SDL_Thread *thread)
 {
-	SetSignal(0L,SIGBREAKF_CTRL_F|SIGBREAKF_CTRL_C);
-	Wait(SIGBREAKF_CTRL_F|SIGBREAKF_CTRL_C);
+	/* WHAT WAS HERE, and why it hung:
+	 *
+	 *     SetSignal(0L,SIGBREAKF_CTRL_F|SIGBREAKF_CTRL_C);
+	 *     Wait(SIGBREAKF_CTRL_F|SIGBREAKF_CTRL_C);
+	 *
+	 * RunThread's last act is Signal(Father,SIGBREAKF_CTRL_F), and that
+	 * can land before the parent ever reaches this function.  The clear on
+	 * the first line then threw the arrived bit away and the Wait on the
+	 * second blocked on a signal nobody would send again.
+	 *
+	 * The wait itself was never the problem: SetSignalPPC maps to
+	 * mySetSignalPPC and WaitPPC to myWaitPPC, and
+	 * functionsppc.c:1929 is `while(!(maskSig = tc_SigRecvd & signals))',
+	 * so WaitPPC returns at once when the bit is already set, and
+	 * functionsppc.c:1945 `tc_SigRecvd ^= maskSig' clears only what it
+	 * reports.  Dropping the clear is therefore most of the repair.
+	 *
+	 * One bit still cannot name a thread, though: two children exiting
+	 * close together set CTRL_F once between them, and whichever join ran
+	 * second would block for ever.  So the condition is the per-thread
+	 * flag, and the signal is only what shortens the wait.
+	 *
+	 * WaitTime rather than Wait, so a signal that is lost or consumed
+	 * elsewhere costs a quarter second instead of the process.  It is
+	 * powerpc.library's, and functionsppc.c:2612 ORs SIGF_WAIT in itself,
+	 * so only our own two bits go in the mask.
+	 *
+	 * STILL OPEN, and not made worse here: on the CTRL_C escape the caller
+	 * (SDL_thread.c SDL_WaitThread) frees the SDL_Thread while the child
+	 * may still write thread->status and this flag.  The old code had the
+	 * same exposure; closing it needs the ownership rules changed, not
+	 * this function. */
+	while (!thread->exited)
+	{
+#ifdef WARPOS
+		if (WaitTime(SIGBREAKF_CTRL_F|SIGBREAKF_CTRL_C, 250000)
+		    & SIGBREAKF_CTRL_C)
+			break;
+#else
+		if (Wait(SIGBREAKF_CTRL_F|SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)
+			break;
+#endif
+	}
 }
 
 void SDL_SYS_KillThread(SDL_Thread *thread)

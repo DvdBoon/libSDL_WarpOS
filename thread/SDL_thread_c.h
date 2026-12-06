@@ -58,6 +58,22 @@ struct SDL_Thread {
 	int status;
 	SDL_error errbuf;
 	void *data;
+	/* Set by the child as its LAST act, before it signals the parent.
+	 * SDL_SYS_WaitThread used to rely on the CTRL_F signal alone and
+	 * cleared that bit immediately before waiting for it, so a child that
+	 * finished first had its signal thrown away and the join never
+	 * returned (measured on hardware 6 Dec 2026: a semaphore probe stopped
+	 * dead between two steps whose only calls were SDL_WaitThread and
+	 * SDL_SemValue, and the task could not be killed).  One bit also
+	 * cannot distinguish two children, so two near-simultaneous exits
+	 * collapse into one signal and the second join blocks for ever.
+	 * This flag is per-thread and is checked rather than the bit, so
+	 * neither case can hang.  SDL_CreateThread memsets the whole struct
+	 * (SDL_thread.c), so it starts at 0.
+	 * It is declared unconditionally on purpose: under #ifdef WARPOS the
+	 * struct would change size between translation units that do and do
+	 * not see the macro. */
+	volatile int exited;
 };
 
 /* This is the function called to run a thread */
