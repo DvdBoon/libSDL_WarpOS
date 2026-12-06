@@ -219,26 +219,69 @@ Uint32 SDL_GetTicks (void)
 
 void SDL_Delay (Uint32 ms)
 {
-// Do a busy wait if time is less than 50ms
+    /* One WaitTime() replaces what were two bad branches.
+     *
+     * WaitTime() is powerpc.library LVO -552 (powerpc/powerpc_protos.h:106),
+     * it is PPC-native, and its timeout is in MICROSECONDS.  That removes the
+     * reason for both of the things this function used to do:
+     *
+     *   ms <  50  busy-spun on GetSysTimePPC, burning the CPU for the whole
+     *             wait.  Only needed because dos.library could not express a
+     *             sub-50 ms delay: a dos tick is 20 ms, so Delay(ms/20)
+     *             truncates to 0 ticks for 1..19 ms and 1 tick for 20..39.
+     *   ms >= 50  called dos.library Delay(ms/20) -- a 68k function, reached
+     *             from PPC through Run68K (powerpc_protos.h:44), building a
+     *             struct PPCArgs2 whose layout here is fixed under the
+     *             #pragma pack(2) at :36.  A crossing per delay, at 20 ms
+     *             resolution.
+     *
+     * RunTimer() below has done it this way since af92519 (5 Feb 2019); this
+     * function was simply never given the same treatment, and still carried
+     * the original import code from b9e9797.
+     *
+     * INTERRUPTIBLE BY Ctrl-C, on purpose.  WaitTime()'s first argument is a
+     * signal mask, OR'd with SIGF_WAIT inside the library
+     * (functionsppc.c:2542 and :2612), so passing SIGBREAKF_CTRL_C makes the
+     * wait end either at the deadline or when the user breaks the program.
+     *
+     * That AmigaDOS `break` really does reach the PPC task -- where WaitTime
+     * waits -- was measured on hardware 6 Dec 2026 and NOT assumed; a probe
+     * looping WaitTime(SIGBREAKF_CTRL_C, 1000000) saw 0x00001000 returned on
+     * the iteration after a `break` and left its loop early.  See the memory
+     * note warpos-break-cannot-stop, whose earlier claim that the signal
+     * could not cross was wrong.
+     *
+     * THE SIGNAL IS PUT BACK before returning.  WaitPPC consumes the bits it
+     * reports, so without SetSignalPPC() (LVO -480) this function would
+     * swallow the user's Ctrl-C and nothing else in the program could ever
+     * see it.  Re-asserting it also means a loop built out of SDL_Delay keeps
+     * returning at once rather than quietly resuming full-length waits.
+     *
+     * This does NOT by itself make every program stoppable: a program still
+     * has to notice.  SDL_Delay is void, so the only channel it has is the
+     * re-asserted signal.
+     *
+     * Chunked so that chunk * 1000 cannot overflow the ULONG timeout;
+     * libgloss/select.c and libgloss/nanosleep.c chunk for the same reason.
+     * ms == 0 returns without calling WaitTime at all, because
+     * libgloss/usleep.c:39-44 records that timer.device may have trouble with
+     * a zero delay (libgloss/select.c:32-33), and no wait is what was asked.
+     */
 
-    if(ms<50)
+    while (ms > 0)
     {
-        ULONG to_wait;
-        ULONG t;
-        struct timeval tval;
-        GetSysTimePPC(&tval);
-        t = (tval.tv_secs*1000000 + tval.tv_micro);
-        to_wait = t + (ms*1000);
+        Uint32 chunk = (ms > 4000) ? 4000 : ms;
+        ULONG  sigs;
 
-        do {
-            GetSysTimePPC(&tval);
-            t = (tval.tv_secs*1000000 + tval.tv_micro);
+        sigs = WaitTime(SIGBREAKF_CTRL_C, chunk * 1000);
+
+        if (sigs & SIGBREAKF_CTRL_C)
+        {
+            SetSignalPPC(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
+            return;
         }
-        while(t < to_wait);
-    }
-    else
-    {
-        Delay(ms/20);
+
+        ms -= chunk;
     }
 }
 
