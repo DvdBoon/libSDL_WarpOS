@@ -33,10 +33,25 @@ ARFLAGS_TARGET ?= --target=elf32-powerpc
 
 # Neither of these is used by the rules below -- nothing builds a .ll and the
 # archive is the final product -- but they must not resolve to the host tools.
-# There is no ppc-warpos-as: gas was never built in that tree (bfd/ and ld/ are
-# built directly).  The assembler the gcc driver itself uses is the one below,
-# from `ppc-morphos-gcc -print-prog-name=as`.
-AS   := /gg/ppc-morphos/bin/as
+#
+# ppc-warpos-as DOES exist, and an earlier version of this comment said it did
+# not.  Measured: $(BINUTILS)/ppc-warpos-as reports GNU assembler 2.46.0 "
+# configured for a target of `powerpc-amigaos'", and bu-ppc-build/gas/as-new is
+# there too, so gas was built in that tree after all.
+#
+# It still emits ELF, and so does the stock one: gas/configure.tgt:298 is
+#     ppc-*-amigaos*)   fmt=elf ;
+# while :299 gives m68k `fmt=amigahunk em=amiga bfd_gas=yes`.  So there is no
+# amigahunk object writer for PowerPC in gas at all -- hunk output for this
+# target lives only in ld's amiga emulation (ld/configure.tgt:493) and the
+# ELF->hunk relocation switch at bfd/amigaoslink.c:1061-1079.  Both assemblers
+# were measured on the same .s: file format elf32-powerpc either way.
+#
+# This variable does not reach the compiler anyway: the gcc driver calls its
+# own assembler, /gg/ppc-morphos/bin/as (binutils 2.33.1, target ppc-morphos),
+# as `ppc-morphos-gcc -print-prog-name=as` reports.  Whether building with the
+# 2.46 assembler instead would change the objects has NOT been tested.
+AS   := $(BINUTILS)/ppc-warpos-as
 LD   := $(BINUTILS)/ppc-warpos-ld
 
 # The three *_68k.c files must be 68k code: InputHandler is called by
