@@ -100,7 +100,25 @@
 #define HAVE_VSNPRINTF 1
 
 #undef HAVE_CLOCK_GETTIME
-#undef HAVE_SIGNAL_H
+
+/* HAVE_SIGNAL_H stays DEFINED (it is set at :51).  It used to be undefined
+ * here, which compiled out two things:
+ *
+ *   events/SDL_quit.c:68-78  installs SDL_HandleSIG for SIGINT and SIGTERM,
+ *                            and that handler calls SDL_PrivateQuit() -- so a
+ *                            Ctrl-C becomes a real SDL_QUIT event, which is
+ *                            how an SDL program is meant to exit.  Reached
+ *                            only with SDL_INIT_VIDEO: SDL_QuitInit is called
+ *                            from SDL_StartEventLoop (events/SDL_events.c:249)
+ *                            which video/SDL_video.c:281 calls.
+ *   main/SDL_fatal.c:45-57   installs handlers for SIGSEGV, SIGBUS, SIGFPE and
+ *                            SIGQUIT -- the "parachute", armed by
+ *                            main/SDL.c:175 unless SDL_INIT_NOPARACHUTE.
+ *
+ * libcwos.a defines signal, raise, _kill_r and abort (measured with nm), so
+ * the references resolve.  Of the six SDL configs that mention this macro
+ * (macos, macosx, nds, os2, win32, warpos) warpos was the only one that
+ * defined it and then took it away. */
 #undef HAVE_UNSETENV
 #define HAVE_PUTENV 1
 #undef HAVE_SETJMP
