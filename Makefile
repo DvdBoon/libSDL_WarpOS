@@ -6,8 +6,8 @@
 SDK ?= /gg/ppc-warpos
 		  
 CC   := ppc-morphos-gcc
-AS := as
-LD := ld
+# AS and LD are set below, after BINUTILS -- they used to be bare `as`/`ld`,
+# which resolved to the Linux HOST tools.
 
 # AR and RL come from the PATCHED binutils -- the same tree as the hunk-writing
 # linker -- not from PATH.  Bare `ar`/`ranlib` resolved to /usr/bin/ar here, the
@@ -20,10 +20,24 @@ LD := ld
 # no --target gives a file starting 00 00 03 e7 (HUNK_UNIT) that `ar t` reads as 0
 # members.  The rule below lists $(GOBJS) before $(VOBJS) so an ELF object is
 # first anyway, but --target makes that independent of the order.
-BINUTILS ?= /home/dennis/bu-ppc-build/binutils
-AR   := $(BINUTILS)/ar
-RL   := $(BINUTILS)/ranlib
+#
+# These are the patched tools installed under their own prefix, so they cannot
+# be confused with the stock ppc-morphos-* set in /gg/bin (binutils 2.33.1,
+# target elf32-morphos, which cannot read a hunk object at all).  Measured:
+# each one here is byte-identical to the binary in bu-ppc-build, so this is a
+# rename, not a different build.
+BINUTILS ?= /home/dennis/bu-ppc-install/bin
+AR   := $(BINUTILS)/ppc-warpos-ar
+RL   := $(BINUTILS)/ppc-warpos-ranlib
 ARFLAGS_TARGET ?= --target=elf32-powerpc
+
+# Neither of these is used by the rules below -- nothing builds a .ll and the
+# archive is the final product -- but they must not resolve to the host tools.
+# There is no ppc-warpos-as: gas was never built in that tree (bfd/ and ld/ are
+# built directly).  The assembler the gcc driver itself uses is the one below,
+# from `ppc-morphos-gcc -print-prog-name=as`.
+AS   := /gg/ppc-morphos/bin/as
+LD   := $(BINUTILS)/ppc-warpos-ld
 
 # The three *_68k.c files must be 68k code: InputHandler is called by
 # input.device, GetMessages68k and Wait68k through Run68K.
