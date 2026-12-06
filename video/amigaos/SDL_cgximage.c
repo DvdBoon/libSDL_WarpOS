@@ -108,6 +108,42 @@ Uint32 SDL_Swap2x16_b(Uint32 x)
 #endif
 }
 
+/* UpdateRects for a double-buffered hardware surface: flip, and ignore the
+ * rectangle list, because a buffer swap updates everything at once.
+ *
+ * This exists because the assignment further down used to be a CAST:
+ *     this->UpdateRects = (void (*)(_THIS,int,SDL_Rect*))CGX_FlipHWSurface;
+ * and the two signatures do not match.  UpdateRects is
+ * `void (*)(_THIS, int numrects, SDL_Rect *rects)' (SDL_sysvideo.h:107) while
+ * CGX_FlipHWSurface is `int (_THIS, SDL_Surface *surface)' (:376 below), so a
+ * call handed `numrects' to the `surface' parameter.
+ *
+ * That was REACHABLE, not merely undefined: SDL_video.c:1106 and :1112 call
+ * video->UpdateRects(this, numrects, rects) from SDL_UpdateRects, and
+ * SDL_UpdateRect funnels into it at :1049 with numrects = 1.  The callee
+ * dereferences that parameter at :406, `surface->hwdata->bmap = ...', inside
+ * `if(this->hidden->dbuffer)'.  The comment there says "currently deactivate"
+ * but SDL_cgxvideo.c:1089 does set dbuffer=1, beside
+ * current->flags |= SDL_DOUBLEBUF, in the fullscreen double-buffer path that
+ * logs "Dbuffering enabled!"; it is cleared only in DestroyScreen (:129-133).
+ * So a fullscreen SDL_DOUBLEBUF surface plus one SDL_UpdateRect() call
+ * dereferenced the integer 1 as a pointer.
+ *
+ * Behaviour is deliberately unchanged where it was already safe: with
+ * dbuffer == 0 CGX_FlipHWSurface does nothing and returns 0, exactly as the
+ * cast's call did.  Only the dbuffer == 1 case differs, and there it now
+ * flips the screen instead of crashing.
+ *
+ * this->screen (SDL_sysvideo.h:263) rather than the SDL_VideoSurface macro
+ * (:423), which reaches the same surface through the current_video global;
+ * the device pointer is already in hand. */
+static void CGX_FlipUpdateRects(_THIS, int numrects, SDL_Rect *rects)
+{
+	(void)numrects;
+	(void)rects;
+	CGX_FlipHWSurface(this, this->screen);
+}
+
 int CGX_SetupImage(_THIS, SDL_Surface *screen)
 {
     ULONG pitch;
@@ -191,7 +227,7 @@ int CGX_SetupImage(_THIS, SDL_Surface *screen)
 			screen->hwdata->lock=NULL;
 		}
 		
-     this->UpdateRects = (void (*)(_THIS, int numrects, SDL_Rect *rects) )CGX_FlipHWSurface; 
+     this->UpdateRects = CGX_FlipUpdateRects;	/* was a cast; see :107 above */
 		 screen->pitch=pitch;
 		D(bug("HWSURFACE create\n"));
 		D(bug("Accel video image configured (%lx, pitch %ld).\n",screen->pixels,screen->pitch));
