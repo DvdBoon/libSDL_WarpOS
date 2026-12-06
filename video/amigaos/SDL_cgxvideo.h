@@ -55,7 +55,7 @@ static char rcsid =
 #include <inline/exec.h>
 #include <inline/cybergraphics.h>
 #include <inline/graphics.h>
-#incluxde <inline/intuition.h>
+#include <inline/intuition.h>
 #include <inline/console.h>
 #endif
 
