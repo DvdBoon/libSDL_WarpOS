@@ -277,7 +277,31 @@ void SDL_Delay (Uint32 ms)
 
         if (sigs & SIGBREAKF_CTRL_C)
         {
-            SetSignalPPC(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
+            /* raise(SIGINT) REPLACES the SetSignalPPC re-assert that was here,
+             * and does strictly more.  Hardware-proved in libgloss/usleep.c on
+             * 6 Dec 2026 (see the memory note warpos-ctrlc-bridge): this
+             * newlib uses the simulated signal arm -- signal.c:131-163, live
+             * because SIGNAL_PROVIDED is undefined -- whose _raise_r looks up
+             * ptr->_sig_func[sig] and CALLS it.
+             *
+             * With a handler installed, that handler runs.  SDL installs one
+             * for SIGINT at events/SDL_quit.c:68-78 and it calls
+             * SDL_PrivateQuit(), so a `break` becomes a real SDL_QUIT event --
+             * which is the whole point, and is what SetSignalPPC could never
+             * achieve.  (_raise_r resets the slot to SIG_DFL first, which is
+             * why SDL's handler re-arms itself at SDL_quit.c:35-37.)
+             *
+             * With NO handler it falls to _kill_r -> libgloss kill.c:20-23,
+             * which for SIGINT does
+             * SignalPPC((struct TaskPPC *)pid, SIGBREAKF_CTRL_C) -- i.e. it
+             * puts the bit back on this task by itself, exactly what the old
+             * SetSignalPPC line did.  So the re-assert is not lost, it is
+             * subsumed; keeping both would leave the bit pending AFTER a
+             * handler had already dealt with it and make every later
+             * SDL_Delay return at once and raise again.
+             *
+             * SIGINT and not SIGABRT: kill.c knows only SIGTERM and SIGINT. */
+            raise(SIGINT);
             return;
         }
 
