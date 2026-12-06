@@ -129,10 +129,10 @@ void *RunThread=&RunThreadStruct;
 int SDL_SYS_CreateThread(SDL_Thread *thread, void *args)
 {
 	/* Create the thread and go! */
-	char buffer[20];
-
 #ifdef WARPOS
 	struct TagItem tags[6];
+#else
+	char buffer[20];
 #endif
 
 #ifdef SHARED_LIB
@@ -144,10 +144,23 @@ int SDL_SYS_CreateThread(SDL_Thread *thread, void *args)
 
 	D(bug("Sending %lx to the new thread...\n",args));
 
-    sprintf(buffer,"%ld",args);
-
-
 #ifdef WARPOS
+	/* No string form of the pointer is needed here, and building one was
+	 * dead code: `buffer' had exactly one consumer, NP_Arguments in the
+	 * CreateNewProcTags call below, which is in the #else arm.  Traced in
+	 * the PREPROCESSED unit, not from these #ifdefs: under -DWARPOS the
+	 * compiled body held the sprintf and the tag array, and the line marker
+	 * jumped from :145 straight past the CreateNewProcTags block, so nothing
+	 * ever read the string.  It still cost a call per thread creation and put
+	 * `U sprintf' in this object's imports.
+	 *
+	 * The argument reaches the thread as a POINTER instead: TASKATTR_R3 below
+	 * puts it in r3, and RunThread's WARPOS arm casts it straight to
+	 * thread_args * with no parsing -- the atol() round-trip is only in the
+	 * #else arm, matching where the string was built.
+	 *
+	 * That also removes the undefined behaviour of printing a void * with
+	 * %ld, which could never bite here because the result was unread. */
 	 tags[0].ti_Tag = TASKATTR_CODE;                        tags[0].ti_Data = (ULONG)RunThread;
     tags[1].ti_Tag = TASKATTR_NAME;                        tags[1].ti_Data = (ULONG)"SDL subtask";
     tags[2].ti_Tag = TASKATTR_STACKSIZE;                   tags[2].ti_Data = 100000;
@@ -157,6 +170,11 @@ int SDL_SYS_CreateThread(SDL_Thread *thread, void *args)
 
     thread->handle=CreateTaskPPC(tags);
 #else
+	/* Here the string IS the argument: RunThread's non-WARPOS arm recovers
+	 * the pointer with atol(args).  buffer[20] holds a 32-bit decimal with
+	 * room to spare. */
+	sprintf(buffer,"%ld",args);
+
 	thread->handle=(struct Task *)CreateNewProcTags(
                     NP_Output, Output(),
                     NP_Input, Input(), 
