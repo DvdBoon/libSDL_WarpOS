@@ -405,12 +405,30 @@ static void AHI_ThreadInit(_THIS)
 
 	/* AllocSignal returns -1 when every bit is taken, and mp_SigBit then feeds
 	   1 << mp_SigBit in the Wait().  Fall back the way SDL_syssem.c:188-192
-	   already does in this library. */
-	mp->mp_SigBit  = AllocSignal(-1);
-	if (mp->mp_SigBit == -1)
+	   already does in this library.
+
+	   THE TEST MUST NOT BE ON THE STRUCT FIELD.  a3b219f wrote
+	       mp->mp_SigBit = AllocSignal(-1);
+	       if (mp->mp_SigBit == -1) ...
+	   and gcc answered `comparison is always false due to limited range of
+	   data type' [-Wtype-limits] at that `if' -- mp_SigBit cannot represent
+	   -1, so the fallback was dead code and a failed AllocSignal still
+	   reached the Wait().  The field is `UBYTE mp_SigBit' at
+	   /gg/ppc-warpos/os-includeppc/exec/ports.h:31 -- read 6 Dec 2026, and
+	   that is the only exec/ports.h under any of the configured include
+	   roots, so AllocSignal's -1 arrives as 255.
+	   SDL_syssem.c:186-192 never had the bug because it holds the result in
+	   a local and tests THAT, which is what this now does.  An int is used
+	   rather than BYTE so -1 is representable whatever the SDK spells it. */
 	{
-		mp->mp_SigBit = SIGBREAKB_CTRL_E;
-		SetSignal(1 << SIGBREAKB_CTRL_E, 0);
+		int sigbit = AllocSignal(-1);
+
+		if (sigbit == -1)
+		{
+			sigbit = SIGBREAKB_CTRL_E;
+			SetSignal(1 << SIGBREAKB_CTRL_E, 0);
+		}
+		mp->mp_SigBit = sigbit;
 	}
 	hidden->ctrl_req.ahir_Std.io_Message.mn_ReplyPort = mp;
 
