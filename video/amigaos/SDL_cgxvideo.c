@@ -278,12 +278,31 @@ VideoBootStrap CGX_bootstrap = {
 	"CGX", "AmigaOS CyberGraphics", CGX_Available, CGX_CreateDevice
 };
 
+struct Library *findlib(char *name);
+
+static int CGX_MaskFormat(int format)
+{
+	if(findlib("CVisionPPC") || findlib("BVisionPPC") || findlib("3DLabsPermedia2.chip"))
+		return format;
+
+	switch(format)
+	{
+		case PIXFMT_RGB15:
+			return PIXFMT_RGB15PC;
+		case PIXFMT_RGB16:
+			return PIXFMT_RGB16PC;
+	}
+	return format;
+}
+
 Uint32 MakeBitMask(_THIS,int type,int format,int *bpp)
 {
 	D(if(type==0)bug("REAL pixel format: "));
 
 	if(this->hidden->depth==*bpp)
 	{
+	if(*bpp==24 && (format==PIXFMT_BGRA32 || format==PIXFMT_RGBA32))
+		format=PIXFMT_RGB24;
 
 	switch(format)
     	{
@@ -597,7 +616,7 @@ static int CGX_VideoInit(_THIS, SDL_PixelFormat *vformat)
 			return -1;
 		}
 
-		form=GetCyberIDAttr(CYBRIDATTR_PIXFMT,SDL_Visual);
+		form=CGX_MaskFormat(GetCyberIDAttr(CYBRIDATTR_PIXFMT,SDL_Visual));
 
 // In this case I use makebitmask in a way that I'm sure I'll get PIXFMT pixel mask
 
@@ -689,7 +708,10 @@ static void CGX_SetSizeHints(_THIS, int w, int h, Uint32 flags)
 	if ( flags & SDL_RESIZABLE ) {
 		WindowLimits(SDL_Window, 32, 32,4096,4096);
 	} else {
-		WindowLimits(SDL_Window, w,h,w,h);
+		int outer_w = w+SDL_Window->BorderLeft+SDL_Window->BorderRight;
+		int outer_h = h+SDL_Window->BorderTop+SDL_Window->BorderBottom;
+
+		WindowLimits(SDL_Window, outer_w,outer_h,outer_w,outer_h);
 	}
 	if ( flags & SDL_FULLSCREEN ) {
 		flags&=~SDL_RESIZABLE;
@@ -747,7 +769,7 @@ int CGX_CreateWindow(_THIS, SDL_Surface *screen,
 		if(!GetDisplayInfoData(handle,(char *)&info,sizeof(struct DisplayInfo),DTAG_DISP,NULL))
 			return -1;
 
-		form=GetCyberIDAttr(CYBRIDATTR_PIXFMT,SDL_Visual);
+		form=CGX_MaskFormat(GetCyberIDAttr(CYBRIDATTR_PIXFMT,SDL_Visual));
 
 		if(flags&SDL_HWSURFACE)
 		{
@@ -852,10 +874,11 @@ int CGX_CreateWindow(_THIS, SDL_Surface *screen,
 		if(!SDL_Window)
 			return -1;
 	}
+	this->hidden->pixfmt = GetCyberMapAttr(SDL_Window->RPort->BitMap, CYBRMATTR_PIXFMT);
 	this->hidden->swap_bytes = swap_pixels = 1; 
 	if ((flags & SDL_OPENGL) == 0)
 	{ 
-		switch(GetCyberMapAttr(SDL_Window->RPort->BitMap, CYBRMATTR_PIXFMT))
+		switch(this->hidden->pixfmt)
 		{
 			case PIXFMT_RGB15PC:
 			case PIXFMT_BGR15:
@@ -1091,7 +1114,7 @@ buildnewscreen:
 							}
 						}
 						else {
-							FreeScreenBuffer(SDL_Display,this->hidden->SB[1]);
+							FreeScreenBuffer(SDL_Display,this->hidden->SB[0]);
 							this->hidden->SB[0]=NULL;
 						}
 					}
@@ -1160,6 +1183,8 @@ buildnewscreen:
 static int CGX_ToggleFullScreen(_THIS, int on)
 {
 	Uint32 event_thread;
+	Uint8 *kept = NULL;
+	int kept_size = 0;
 
 	/* Don't switch if we don't own the window */
 	if ( SDL_windowid ) {
@@ -1174,6 +1199,12 @@ static int CGX_ToggleFullScreen(_THIS, int on)
 	if ( event_thread ) {
 		SDL_Lock_EventThread();
 	}
+	if ( SDL_Ximage ) {
+		kept_size = this->screen->h*this->screen->pitch;
+		kept = (Uint8 *)malloc(kept_size);
+		if ( kept )
+			memcpy(kept, SDL_Ximage, kept_size);
+	}
 	if ( on ) {
 		this->screen->flags |= SDL_FULLSCREEN;
 		CGX_EnterFullScreen(this);
@@ -1182,6 +1213,11 @@ static int CGX_ToggleFullScreen(_THIS, int on)
 		CGX_LeaveFullScreen(this);
 	}
 
+	if ( kept ) {
+		if ( SDL_Ximage && this->screen->h*this->screen->pitch == kept_size )
+			memcpy(SDL_Ximage, kept, kept_size);
+		free(kept);
+	}
 	CGX_RefreshDisplay(this);
 	if ( event_thread ) {
 		SDL_Unlock_EventThread();

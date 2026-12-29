@@ -5,7 +5,7 @@
 # AR, RL and SDK can be overridden on the command line.
 SDK ?= /gg/ppc-warpos
 		  
-CC   := ppc-morphos-gcc
+CC   := ppc-warpos-gcc
 # AS and LD are set below, after BINUTILS -- they used to be bare `as`/`ld`,
 # which resolved to the Linux HOST tools.
 
@@ -57,14 +57,28 @@ LD   := $(BINUTILS)/ppc-warpos-ld
 # The three *_68k.c files must be 68k code: InputHandler is called by
 # input.device, GetMessages68k and Wait68k through Run68K.
 # -fno-leading-underscore matches the names the PPC side references.
-# -DWARPUP selects SDL_config_warpos.h at include/SDL_config.h:41 (the PPC
-# side gets it from --specs=warpup); -DWARPOS keeps SDL_cgxvideo.h on its
-# proto/*.h arm.
+# -DWARPUP selects SDL_config_warpos.h at include/SDL_config.h:41; -DWARPOS
+# keeps SDL_cgxvideo.h on its proto/*.h arm.
+#
+# The PPC side passes neither on the command line.  ppc-warpos-gcc
+# predefines WARPUP itself, in its own CPP_OS_DEFAULT_SPEC: measured
+# 20 Dec 2026, `-dumpspecs` line 153 carries -DWARPUP, and `-dM -E` with no
+# flags at all prints `#define WARPUP 1`.  GCCDEFINES below supplies
+# -DWARPOS.  An earlier version of this comment said the PPC side got
+# WARPUP from --specs=warpup; that flag is no longer in CFLAGS, and the
+# archive built without it compared byte-identical to the installed one,
+# all 62 members.  Whether the spec string is inherited verbatim from the
+# MorphOS driver was not checked.
 M68K := m68k-amigaos-gcc
 M68KDEFINES = -DWARPUP -DWARPOS -DNO_AMIGADEBUG
-M68KFLAGS = -O2 -fno-leading-underscore -I. -Iinclude -Iinclude/SDL -Ivideo/amigaos
+# The newest m68k tree's ndk-include has NO exec/avl.h (measured ABSENT; the
+# older Windows tree has it at 1026 b) and SDL_amigaevents_68k.c:30 includes it.
+# -idirafter places this AFTER the system dirs, so everything the newer tree
+# does have still comes from the newer tree and only the gap falls back.
+M68K_FALLBACK_INC ?= /mnt/d/amiga-gcc/m68k-amigaos/ndk-include
+M68KFLAGS = -O2 -fno-leading-underscore -I. -Iinclude -Iinclude/SDL -Ivideo/amigaos -idirafter $(M68K_FALLBACK_INC)
 
-CFLAGS = --specs=warpup -mrelocatable -I$(SDK)/os-includeppc -I$(SDK)/include -maltivec -I. -I../include -I./include/ -I./include/SDL -O2 -fomit-frame-pointer
+CFLAGS = -mrelocatable -I$(SDK)/os-includeppc -I$(SDK)/include -maltivec -I. -I../include -I./include/ -I./include/SDL -O2 -fomit-frame-pointer
 GCCDEFINES = -DNO_AMIGADEBUG -DWARPOS -DSDL_ALTIVEC_COPY -DSDL_ALTIVEC_BLITTERS
 
 GOBJS = audio/SDL_audio.o audio/SDL_audiocvt.o audio/SDL_mixer.o audio/SDL_wave.o audio/amigaos/SDL_ahiaudio.o \
@@ -78,10 +92,10 @@ GOBJS = audio/SDL_audio.o audio/SDL_audiocvt.o audio/SDL_mixer.o audio/SDL_wave.
 	events/SDL_events.o thread/amigaos/SDL_sysmutex.o thread/amigaos/SDL_syssem.o thread/amigaos/SDL_systhread.o thread/amigaos/SDL_thread.o \
 	thread/amigaos/SDL_syscond.o video/amigaos/SDL_cgxvideo.o video/amigaos/SDL_cgxmodes.o video/amigaos/SDL_cgximage.o video/amigaos/SDL_amigaevents.o \
 	video/amigaos/SDL_amigamouse.o video/amigaos/SDL_cgxgl.o video/amigaos/SDL_cgxwm.o \
-	video/amigaos/SDL_cgxyuv.o video/amigaos/SDL_cgxaccel.o video/amigaos/SDL_cgxgl_wrapper.o \
+	video/amigaos/SDL_cgxyuv.o video/amigaos/SDL_cgxaccel.o video/amigaos/SDL_cgxdraw.o video/amigaos/SDL_cgxgl_wrapper.o \
 	video/SDL_gamma.o stdlib/SDL_stdlib.o stdlib/SDL_string.o stdlib/SDL_malloc.o stdlib/SDL_getenv.o stdlib/SDL_iconv.o loadso/amigaos/SDL_sysloadso.o
 
-VOBJS = video/amigaos/SDL_cgxwm_68k.o video/amigaos/SDL_amigaevents_68k.o audio/amigaos/SDL_wait_68k.o
+VOBJS = video/amigaos/SDL_cgxwm_68k.o video/amigaos/SDL_cgxdraw_68k.o video/amigaos/SDL_amigaevents_68k.o audio/amigaos/SDL_wait_68k.o
 
 %_68k.o: %_68k.c
 	$(M68K) $(M68KFLAGS) $(M68KDEFINES) -MMD -MP -c $*_68k.c -o $@

@@ -48,18 +48,27 @@ int CGX_SetHWColorKey(_THIS,SDL_Surface *surface, Uint32 key)
 		if(surface->hwdata->mask)
 			free(surface->hwdata->mask);
 
-		if(surface->hwdata->mask=malloc(RASSIZE(surface->w,surface->h)))
+		surface->hwdata->mask=NULL;
+
 		{
 			Uint32 pitch,ok=0;
 			APTR lock;
-
-			memset(surface->hwdata->mask,255,RASSIZE(surface->w,surface->h));
 
 			D(bug("Building colorkey mask: color: %ld, size: %ld x %ld, %ld bytes...Bpp:%ld\n",key,surface->w,surface->h,RASSIZE(surface->w,surface->h),surface->format->BytesPerPixel));
 
 			if(lock=LockBitMapTags(surface->hwdata->bmap,LBMI_BASEADDRESS,(ULONG)&surface->pixels,
 					LBMI_BYTESPERROW,(ULONG)&pitch,TAG_DONE))
 			{
+				const int maskrow=RASSIZE(pitch/surface->format->BytesPerPixel,1);
+
+				if(!(surface->hwdata->mask=malloc(maskrow*surface->h)))
+				{
+					UnLockBitMap(lock);
+					return -1;
+				}
+
+				memset(surface->hwdata->mask,255,maskrow*surface->h);
+
 				switch(surface->format->BytesPerPixel)
 				{
 					case 1:
@@ -72,6 +81,8 @@ int CGX_SetHWColorKey(_THIS,SDL_Surface *surface, Uint32 key)
 
 						for(i=0;i<surface->h;i++)
 						{
+							dest=(unsigned char *)surface->hwdata->mask+i*maskrow;
+
 							for(t=128,j=0;j<surface->w;j++)
 							{
 								if(*map==k)
@@ -99,6 +110,7 @@ int CGX_SetHWColorKey(_THIS,SDL_Surface *surface, Uint32 key)
 						for(i=surface->h;i;--i)
 						{
 							mapw=(Uint16 *)map;
+							dest=(unsigned char *)surface->hwdata->mask+(surface->h-i)*maskrow;
 
 							for(t=128,j=surface->w;j;--j)
 							{
@@ -127,6 +139,7 @@ int CGX_SetHWColorKey(_THIS,SDL_Surface *surface, Uint32 key)
 						for(i=surface->h;i;--i)
 						{
 							mapl=(Uint32 *)map;
+							dest=(unsigned char *)surface->hwdata->mask+(surface->h-i)*maskrow;
 
 							for(t=128,j=surface->w;j;--j)
 							{
@@ -204,11 +217,11 @@ static int CGX_HWAccelBlit(SDL_Surface *src, SDL_Rect *srcrect,
 	D(bug("Accel blit!\n"));
 	if(src->flags&SDL_SRCCOLORKEY && src->hwdata->mask)
 	{
-		if(dst==SDL_VideoSurface)
+		if(dst==SDL_VideoSurface && !(dst->hwdata && dst->hwdata->bmap))
 		{
 			BMKBRP(src->hwdata->bmap,srcrect->x,srcrect->y,
-						SDL_RastPort,dstrect->x+SDL_Window->BorderLeft,dstrect->y+SDL_Window->BorderTop,
-						srcrect->w,srcrect->h,0xc0,src->hwdata->mask);
+						SDL_RastPort,dstrect->x+CGX_INNER_LEFT(SDL_Window),dstrect->y+CGX_INNER_TOP(SDL_Window),
+						srcrect->w,srcrect->h,0xe0,src->hwdata->mask);
 		} 
 		else if(dst->hwdata)
 		{
@@ -221,11 +234,11 @@ static int CGX_HWAccelBlit(SDL_Surface *src, SDL_Rect *srcrect,
             if (temprp.BitMap)
 			BMKBRP(src->hwdata->bmap,srcrect->x,srcrect->y,
 						&temprp,dstrect->x,dstrect->y,
-						srcrect->w,srcrect->h,0xc0,src->hwdata->mask);
+						srcrect->w,srcrect->h,0xe0,src->hwdata->mask);
 			else
 			BMKBRP(src->hwdata->bmap,srcrect->x,srcrect->y,
 						SDL_RastPort,dstrect->x,dstrect->y,
-						srcrect->w,srcrect->h,0xc0,src->hwdata->mask);
+						srcrect->w,srcrect->h,0xe0,src->hwdata->mask);
 			
 		}
 	}
@@ -250,7 +263,15 @@ int CGX_FillHWRect(_THIS,SDL_Surface *dst,SDL_Rect *dstrect,Uint32 color)
 	unsigned int handle;
 
 	if (dst->format->Bmask == 0xff000000)color = SDL_Swap32(color); // for bgra32 mode data must swap.
-	if (dst->format->Bmask == 0x1f)
+	if (dst->format->Bmask == 0x1f && dst->format->Gmask == 0x3e0)
+	{
+		Uint32 r,g,b;
+		b = (color & 0x1f) << 3;
+		g = ((color >> 5) & 0x1f) << 3;
+		r = ((color >> 10) & 0x1f) << 3;
+		color = b | (g << 8) | (r << 16);
+	}
+	else if (dst->format->Bmask == 0x1f)
 	{
 		Uint32 r,g,b;
 		b = (color & 0x1f) << 3;  // from rgb16 mode data must change to fit the argb FillPixelArray format. 
@@ -275,7 +296,7 @@ int CGX_FillHWRect(_THIS,SDL_Surface *dst,SDL_Rect *dstrect,Uint32 color)
 			{
 					UnLockBitMap(this->screen->hwdata->lock);
 		            SetAPen(&temprp,color);
-			        RectFill(&temprp,dstrect->x,dstrect->y,dstrect->w + dstrect->x ,dstrect->h + dstrect->y);
+			        RectFill(&temprp,dstrect->x,dstrect->y,dstrect->w + dstrect->x - 1,dstrect->h + dstrect->y - 1);
 					this->screen->hwdata->lock=LockBitMapTags(temprp.BitMap,LBMI_BASEADDRESS,(ULONG)&this->screen->pixels,
 					TAG_DONE);
 
@@ -288,7 +309,7 @@ int CGX_FillHWRect(_THIS,SDL_Surface *dst,SDL_Rect *dstrect,Uint32 color)
 		    return 0;
 			}
 			SetAPen(&temprp,color);
-			        RectFill(&temprp,dstrect->x,dstrect->y,dstrect->w + dstrect->x ,dstrect->h + dstrect->y);
+			        RectFill(&temprp,dstrect->x,dstrect->y,dstrect->w + dstrect->x - 1,dstrect->h + dstrect->y - 1);
 		}
 		else
 		FillPixelArray(&temprp,dstrect->x,dstrect->y,dstrect->w,dstrect->h,color);

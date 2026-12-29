@@ -84,7 +84,6 @@ asm("copy_and_swap32_generic:\n\
 	cmpwi  5,3\n\
 	li     10,4\n\
 	ble   .tailcopy4\n\
-	addi   4,4,-4\n\
 .loop4:\n\
 	lwbrx  6,3,0\n\
 	addi   5,5,-4\n\
@@ -100,7 +99,6 @@ asm("copy_and_swap32_generic:\n\
 	addi   3,3,8\n\
 	stwu   9,16(4)\n\
 	bgt    .loop4\n\
-	addi   4,4,4\n\
 .tailcopy4:\n\
 	cmpwi  5,0\n\
 	subf   0,4,3\n\

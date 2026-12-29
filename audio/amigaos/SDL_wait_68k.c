@@ -26,6 +26,7 @@ struct AHIRequest;
 #ifdef __VBCC__
 void Wait68k( __reg("a0") struct AHIRequest *req, __reg("a1") struct MsgPort *msg )
 #else
+__attribute__((section("startup")))
 void Wait68k( struct AHIRequest *req asm("a0"), struct MsgPort *msg asm("a1") )
 #endif
 {

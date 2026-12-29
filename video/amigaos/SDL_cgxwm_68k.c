@@ -45,6 +45,7 @@ static char rcsid =
 #ifdef __VBCC__
 struct InputEvent *InputHandler(__reg("a0") struct InputEvent *event, __reg("a1") SDL_VideoDevice *this) //must be 68k....
 #else
+__attribute__((section("startup")))
 struct InputEvent *InputHandler( struct InputEvent *event asm("a0"), SDL_VideoDevice *this asm("a1")) //must be 68k....
 #endif
 

@@ -57,6 +57,7 @@ extern struct Library *KeymapBase;
 extern struct ExecBase *SysBase;
 
 /* lowlevel portNumber 0 <-> 1 */
+__attribute__((section("startup")))
 static int PortIndex68k(int index)
 {
 	switch(index)
@@ -83,6 +84,7 @@ static int PortIndex68k(int index)
 int GetMessages68k(__reg("a1") struct MsgPort *port, __reg("a0") struct MsgStruct *msg, __reg("a2") struct JoyData *myjoydata, __reg("d0") int maxmsg,
 	__reg("a3") ULONG unicode)
 #else
+__attribute__((section("startup")))
 int GetMessages68k(struct MsgPort *port asm("a1"), struct MsgStruct *msg asm("a0"), struct JoyData *myjoydata asm("a2"), int maxmsg asm("d0"),
 	ULONG unicode asm("a3"))
 #endif

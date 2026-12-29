@@ -154,6 +154,10 @@ struct SDL_PrivateVideoData {
     ULONG overlay_left, overlay_top;
     ULONG overlay_right, overlay_bottom;
     SDL_Rect overlay_rect;
+
+    Uint32 pixfmt;
+    struct BitMap *picture;
+    int no_direct, picture_whole;
 };
 
 /* Old variable names */
@@ -190,6 +194,9 @@ struct SDL_PrivateVideoData {
 #define SDL_DisplayColormap	(this->hidden->GFX_Display->ViewPort.ColorMap)
 #define SDL_XPixels		(this->hidden->XPixels)
 #define SDL_iconcolors		(this->hidden->iconcolors)
+
+#define CGX_INNER_LEFT(win)	(((win)->Flags & WFLG_GIMMEZEROZERO) ? 0 : (win)->BorderLeft)
+#define CGX_INNER_TOP(win)	(((win)->Flags & WFLG_GIMMEZEROZERO) ? 0 : (win)->BorderTop)
 
 /* Used to get the X cursor from a window-manager specific cursor */
 // extern Cursor SDL_GetWMXCursor(WMcursor *cursor);

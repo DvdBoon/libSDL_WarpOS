@@ -35,6 +35,7 @@ static char rcsid =
 #include "SDL_cgximage_c.h"
 #include "mydebug.h"
 #include "SDL_cgxasm.h"
+#include "SDL_cgxdraw_c.h"
 
 #ifdef HAVE_KSTAT
 #include <kstat.h>
@@ -255,6 +256,9 @@ int CGX_SetupImage(_THIS, SDL_Surface *screen)
  
 void CGX_DestroyImage(_THIS, SDL_Surface *screen)
 {
+#ifdef WARPOS
+	CGX_FreePicture(this);
+#endif
 	if (this->hidden->bmap)FreeBitMap(this->hidden->bmap);
 		this->hidden->bmap = 0;
 	if ( SDL_Ximage ) {
@@ -322,7 +326,7 @@ int CGX_AllocHWSurface(_THIS, SDL_Surface *surface)
 	surface->hwdata->videodata=this;
 	surface->hwdata->allocated=0;
    
-	if(surface->hwdata->bmap=AllocBitMap(surface->w,surface->h,this->hidden->depth,BMF_MINPLANES,SDL_Display->RastPort.BitMap))
+	if(surface->hwdata->bmap=AllocBitMap((surface->w+15)&~15,surface->h,this->hidden->depth,BMF_MINPLANES,SDL_Display->RastPort.BitMap))
 	{
 	
 		surface->hwdata->allocated=1;
@@ -541,6 +545,10 @@ static void CGX_NormalUpdate(_THIS, int numrects, SDL_Rect *rects)
 	int bpp;
 	
 #endif
+#ifdef WARPOS
+	if ( CGX_DrawRects(this, numrects, rects) )
+		return;
+#endif
 	if (this->screen->flags &SDL_HWSURFACE)
 	{
 		if (this->screen->hwdata->lock) // if there is a lock(only sdl_benchmark i see do this) we need release the look before call bltbitmaprastport
@@ -552,7 +560,7 @@ static void CGX_NormalUpdate(_THIS, int numrects, SDL_Rect *rects)
 					continue;
 					}
 					BltBitMapRastPort(this->hidden->bmap,rects[i].x, rects[i].y,
-					SDL_Window->RPort,rects[i].x,rects[i].y,
+					SDL_Window->RPort,CGX_INNER_LEFT(SDL_Window)+rects[i].x,CGX_INNER_TOP(SDL_Window)+rects[i].y,
 					rects[i].w,rects[i].h,0xc0);
 			}
 		 this->screen->hwdata->lock=LockBitMapTags(this->hidden->bmap,LBMI_BASEADDRESS,(ULONG)&this->screen->pixels,
@@ -575,7 +583,7 @@ static void CGX_NormalUpdate(_THIS, int numrects, SDL_Rect *rects)
 					continue;
 					}
 					if (this->hidden->bmap)BltBitMapRastPort(this->hidden->bmap,rects[i].x, rects[i].y,
-					SDL_Window->RPort,rects[i].x,rects[i].y,
+					SDL_Window->RPort,CGX_INNER_LEFT(SDL_Window)+rects[i].x,CGX_INNER_TOP(SDL_Window)+rects[i].y,
 					rects[i].w,rects[i].h,0xc0);
 			}
 	
@@ -593,6 +601,8 @@ static void CGX_NormalUpdate(_THIS, int numrects, SDL_Rect *rects)
 		case 4:
 			if( this->screen->format->Rmask == 0xff0000 )
 				format = RECTFMT_ARGB;
+			else if( this->screen->format->Rmask == 0x00ff00 )
+				format = RECTFMT_RAW;
 			else
 				format=RECTFMT_RGBA;
 			//customroutine=1;
@@ -648,7 +658,7 @@ static void CGX_NormalUpdate(_THIS, int numrects, SDL_Rect *rects)
 //			WLPA(this->screen,&rects[i],SDL_RastPort,SDL_XPixels,SDL_Window);
 
 			WLUT(this->screen->pixels,rects[i].x, rects[i].y,this->screen->pitch,
-				SDL_RastPort,SDL_XPixels,/*SDL_Window->BorderLeft+*/rects[i].x,/*SDL_Window->BorderTop+*/rects[i].y,
+				SDL_RastPort,SDL_XPixels,CGX_INNER_LEFT(SDL_Window)+rects[i].x,CGX_INNER_TOP(SDL_Window)+rects[i].y,
 				rects[i].w,rects[i].h,CTABFMT_XRGB8);
 
 		}
@@ -833,7 +843,7 @@ static void CGX_NormalUpdate(_THIS, int numrects, SDL_Rect *rects)
 				}
 
 				BltBitMapRastPort(this->hidden->bmap,rects[i].x, rects[i].y,
-					SDL_RastPort,/*SDL_Window->BorderLeft+*/rects[i].x,/*SDL_Window->BorderTop+*/rects[i].y,
+					SDL_RastPort,CGX_INNER_LEFT(SDL_Window)+rects[i].x,CGX_INNER_TOP(SDL_Window)+rects[i].y,
 					rects[i].w,rects[i].h,0xc0);
 			}
 			if (swap_required)
@@ -897,7 +907,7 @@ static void CGX_NormalUpdate(_THIS, int numrects, SDL_Rect *rects)
 				continue;
 			}
 			USE_WPA(this->screen->pixels,rects[i].x, rects[i].y,this->screen->pitch,
-					SDL_RastPort,/*SDL_Window->BorderLeft+*/rects[i].x,/*SDL_Window->BorderTop+*/rects[i].y,
+					SDL_RastPort,CGX_INNER_LEFT(SDL_Window)+rects[i].x,CGX_INNER_TOP(SDL_Window)+rects[i].y,
 					rects[i].w,rects[i].h,format);
 		}
 	}
@@ -925,13 +935,24 @@ void CGX_RefreshDisplay(_THIS)
 	{
 		return;
 	}
+#ifdef WARPOS
+	{
+		SDL_Rect all;
+
+		all.x = all.y = 0;
+		all.w = this->screen->w;
+		all.h = this->screen->h;
+		if ( CGX_DrawRects(this, 1, &all) )
+			return;
+	}
+#endif
     	if (this->screen->flags & SDL_HWSURFACE)
 	{
 		if (this->screen->hwdata->lock)
 		{
 					UnLockBitMap(this->screen->hwdata->lock);
 		            BltBitMapRastPort(this->hidden->bmap,0,0,
-					SDL_Window->RPort,0,0,
+					SDL_Window->RPort,CGX_INNER_LEFT(SDL_Window),CGX_INNER_TOP(SDL_Window),
 					this->screen->w,this->screen->h,0xc0);
 
 					this->screen->hwdata->lock=LockBitMapTags(this->hidden->bmap,LBMI_BASEADDRESS,(ULONG)&this->screen->pixels,
@@ -946,7 +967,7 @@ void CGX_RefreshDisplay(_THIS)
 		}
 		if (this->hidden->bmap)
 				BltBitMapRastPort(this->hidden->bmap,0,0,
-						SDL_Window->RPort,0,0,
+						SDL_Window->RPort,CGX_INNER_LEFT(SDL_Window),CGX_INNER_TOP(SDL_Window),
 						this->screen->w,this->screen->h,0xc0);
       		return;
 	}
@@ -1008,7 +1029,7 @@ void CGX_RefreshDisplay(_THIS)
 	{
 #ifdef USE_CGX_WRITELUTPIXEL
 		WLUT(this->screen->pixels,0,0,this->screen->pitch,
-					SDL_RastPort,SDL_XPixels,0/*SDL_Window->BorderLeft*/,0/*SDL_Window->BorderTop*/,
+					SDL_RastPort,SDL_XPixels,CGX_INNER_LEFT(SDL_Window),CGX_INNER_TOP(SDL_Window),
 					this->screen->w,this->screen->h,CTABFMT_XRGB8);
 #else
 		unsigned char *bm_address;
@@ -1141,7 +1162,7 @@ void CGX_RefreshDisplay(_THIS)
 		else
 		{
 			BltBitMapRastPort(this->hidden->bmap,0,0,
-					SDL_RastPort,/*SDL_Window->BorderLeft+*/0,/*SDL_Window->BorderTop+*/0,
+					SDL_RastPort,CGX_INNER_LEFT(SDL_Window),CGX_INNER_TOP(SDL_Window),
 					this->screen->w,this->screen->h,0xc0);
 			if (swap_required)
 				CGX_SwapAllPixels(this->screen);
@@ -1152,7 +1173,7 @@ void CGX_RefreshDisplay(_THIS)
 			register unsigned char *src,*dest;
 
 			if(!currently_fullscreen)
-				dest=bm_address+(SDL_Window->TopEdge/*+SDL_Window->BorderTop*/)*destpitch+(/*SDL_Window->BorderLeft+*/SDL_Window->LeftEdge)*this->screen->format->BytesPerPixel;
+				dest=bm_address+(SDL_Window->TopEdge+SDL_Window->BorderTop)*destpitch+(SDL_Window->BorderLeft+SDL_Window->LeftEdge)*this->screen->format->BytesPerPixel;
 			else
 				dest=bm_address;
 
@@ -1160,15 +1181,13 @@ void CGX_RefreshDisplay(_THIS)
 				
 //			D(bug("addr: %lx pitch: %ld src:%lx srcpitch: %ld\n",dest,destpitch,this->screen->pixels,this->screen->pitch));
 
-			if(this->screen->pitch==destpitch)
-			{
-				memcpy(dest,src,this->screen->pitch*this->screen->h);
-			}
-			else
 			{
 				for(j=this->screen->h;j;--j)
 				{
-					memcpy(dest,src,this->screen->pitch);
+					if (this->hidden->swap_bytes && this->screen->format->BytesPerPixel == 2)
+						copy_and_swap16(src, dest, this->screen->w);
+					else
+						memcpy(dest,src,this->screen->w*this->screen->format->BytesPerPixel);
 					src+=this->screen->pitch;
 					dest+=destpitch;
 				}
@@ -1180,7 +1199,7 @@ void CGX_RefreshDisplay(_THIS)
 	else
 	{
 		USE_WPA(this->screen->pixels,0,0,this->screen->pitch,
-				SDL_RastPort,0 /*SDL_Window->BorderLeft*/,0/*SDL_Window->BorderTop*/,
+				SDL_RastPort,CGX_INNER_LEFT(SDL_Window),CGX_INNER_TOP(SDL_Window),
 				this->screen->w,this->screen->h,format);
 	}
 	if (swap_required)
