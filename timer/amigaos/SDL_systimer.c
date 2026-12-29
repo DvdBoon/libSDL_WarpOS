@@ -434,7 +434,7 @@ static int RunTimer(void *unused)
 		else
 			Delay(1);
 #else
-		WaitTime(0, 20000); // Wait 20000 microseconds = 20 milliseconds = 1/50s
+		WaitTime(0, SDL_timer_running ? SDL_ThreadedTimerWait() * 1000 : 10000);
 #endif
 	}
 	D(bug("SYSTimer: EXITING RunTimer loop..."));

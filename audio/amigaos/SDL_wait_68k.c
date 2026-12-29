@@ -38,3 +38,13 @@ void Wait68k( struct AHIRequest *req asm("a0"), struct MsgPort *msg asm("a1") )
 	GetMsg(msg);
 	GetMsg(msg);
 }
+
+__attribute__((section("startup")))
+void Play68k( struct AHIRequest *req __asm__("a0"), struct AHIRequest *last __asm__("a1") )
+{
+	struct ExecBase *SysBase = *(struct ExecBase **)4L;
+
+	SendIO((struct IORequest *)req);
+	if (last)
+		WaitIO((struct IORequest *)last);
+}

@@ -162,6 +162,26 @@ void SDL_ThreadedTimerCheck(void)
 	SDL_mutexV(SDL_timer_mutex);
 }
 
+#ifdef WARPUP
+Uint32 SDL_ThreadedTimerWait(void)
+{
+	SDL_TimerID t;
+	Uint32 now;
+	int left, wait = SDL_TIMESLICE;
+
+	SDL_mutexP(SDL_timer_mutex);
+	now = SDL_GetTicks();
+	for ( t = SDL_timers; t; t = t->next ) {
+		left = (int)t->interval - SDL_TIMESLICE + 1 - (int)(now - t->last_alarm);
+		if ( left < wait ) {
+			wait = left;
+		}
+	}
+	SDL_mutexV(SDL_timer_mutex);
+	return (wait > 1) ? wait : 1;
+}
+#endif
+
 static SDL_TimerID SDL_AddTimerInternal(Uint32 interval, SDL_NewTimerCallback callback, void *param)
 {
 	SDL_TimerID t;

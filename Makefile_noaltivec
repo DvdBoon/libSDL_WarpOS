@@ -38,7 +38,7 @@ GOBJS = audio/SDL_audio.o audio/SDL_audiocvt.o audio/SDL_mixer.o audio/SDL_wave.
 	video/amigaos/SDL_cgxyuv.o video/amigaos/SDL_cgxaccel.o video/amigaos/SDL_cgxdraw.o video/amigaos/SDL_ppcblit.o video/amigaos/SDL_cgxgl_wrapper.o \
 	video/SDL_gamma.o stdlib/SDL_stdlib.o stdlib/SDL_string.o stdlib/SDL_malloc.o stdlib/SDL_getenv.o stdlib/SDL_iconv.o loadso/amigaos/SDL_sysloadso.o
 
-VOBJS = video/amigaos/SDL_cgxwm_68k.o video/amigaos/SDL_cgxdraw_68k.o video/amigaos/SDL_amigaevents_68k.o video/amigaos/SDL_amigamouse_68k.o joystick/amiga/SDL_amigajoy_68k.o audio/amigaos/SDL_wait_68k.o
+VOBJS = video/amigaos/SDL_cgxwm_68k.o video/amigaos/SDL_cgxdraw_68k.o video/amigaos/SDL_cgxmodes_68k.o video/amigaos/SDL_amigaevents_68k.o video/amigaos/SDL_amigamouse_68k.o joystick/amiga/SDL_amigajoy_68k.o audio/amigaos/SDL_wait_68k.o
 
 %_68k.o: %_68k.c
 	$(M68K) $(M68KFLAGS) $(M68KDEFINES) -MMD -MP -c $*_68k.c -o $@

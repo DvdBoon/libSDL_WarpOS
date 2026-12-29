@@ -152,6 +152,10 @@ static int lock_count = 0;
 /*
  * Initialize the video and event subsystems -- determine native pixel format
  */
+#ifdef WARPUP
+extern void SDL_EnableQuitAtExit(void);
+#endif
+
 int SDL_VideoInit (const char *driver_name, Uint32 flags)
 {
 	SDL_VideoDevice *video;
@@ -168,6 +172,10 @@ int SDL_VideoInit (const char *driver_name, Uint32 flags)
 		SDL_SetError("OS doesn't support threaded events");
 		return(-1);
 	}
+#endif
+
+#ifdef WARPUP
+	SDL_EnableQuitAtExit();
 #endif
 
 	/* Check to make sure we don't overwrite 'current_video' */

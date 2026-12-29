@@ -48,8 +48,11 @@ int SDL_ThreadsInit(void)
 
 	retval = 0;
 #if defined(WARPUP)
-	InitSemaphore(&thread_sem);
-	thread_lock=(APTR)1;
+	if ( InitSemaphore(&thread_sem) ) {
+		thread_lock=(APTR)1;
+	} else {
+		retval = -1;
+	}
 #else
 	thread_lock = SDL_CreateMutex();
 	if ( thread_lock == NULL ) {
@@ -67,7 +70,13 @@ int SDL_ThreadsInit(void)
 void SDL_ThreadsQuit(void)
 {
 #if defined(WARPUP)
-	thread_lock = NULL;
+	if ( thread_lock && SDL_numthreads == 0 ) {
+		SDL_free(SDL_Threads);
+		SDL_Threads = NULL;
+		SDL_maxthreads = 0;
+		thread_lock = NULL;
+		FreeSemaphorePPC(&thread_sem);
+	}
 #else
 	SDL_mutex *mutex;
 
@@ -368,6 +377,15 @@ Uint32 SDL_GetThreadID(SDL_Thread *thread)
 		id = SDL_ThreadID();
 	}
 	return(id);
+}
+
+void SDL_CopyThreadError(SDL_Thread *thread)
+{
+	SDL_error *errbuf = SDL_GetErrBuf();
+
+	if ( errbuf != &thread->errbuf ) {
+		SDL_memcpy(errbuf, &thread->errbuf, sizeof(*errbuf));
+	}
 }
 
 void SDL_KillThread(SDL_Thread *thread)

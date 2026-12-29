@@ -77,7 +77,16 @@ SDL_sem *SDL_CreateSemaphore(Uint32 initial_value)
 	if (sem)
 	{
 		memset(&sem->sem, 0, sizeof(sem->sem));
+#ifdef WARPOS
+		if (!InitSemaphore(&sem->sem))
+		{
+			free(sem);
+			SDL_OutOfMemory();
+			return NULL;
+		}
+#else
 		InitSemaphore(&sem->sem);
+#endif
 
 		NEWLIST(&sem->waitlist);
 
@@ -139,6 +148,9 @@ void SDL_DestroySemaphore(SDL_sem *sem)
 
 		ReleaseSemaphore(&sem->sem);
 
+#ifdef WARPOS
+	FreeSemaphorePPC(&sem->sem);
+#endif
 	free(sem);
 	}
 }

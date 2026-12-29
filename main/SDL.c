@@ -62,8 +62,49 @@ static Uint32 ticks_started = 0;
 int surfaces_allocated = 0;
 #endif
 
+#ifdef WARPUP
+extern void SDL_ThreadsQuit(void);
+#if !SDL_AUDIO_DISABLED
+extern void SDL_AudioUnlockAtExit(void);
+#endif
+
+static Uint32 SDL_exit_thread = 0;
+
+static void SDL_QuitAtExit(void)
+{
+	if ( ! SDL_exit_thread || SDL_ThreadID() != SDL_exit_thread ) {
+		return;
+	}
+#if !SDL_AUDIO_DISABLED
+	SDL_AudioUnlockAtExit();
+#endif
+	if ( SDL_initialized ) {
+		SDL_Quit();
+	}
+#if !SDL_AUDIO_DISABLED
+	SDL_AudioQuit();
+#endif
+#if !SDL_VIDEO_DISABLED
+	SDL_VideoQuit();
+#endif
+	SDL_ThreadsQuit();
+}
+
+static void *const SDL_exit_entry[2] __attribute__((section(".fini"), used)) = { (void *)SDL_QuitAtExit, (void *)205 };
+
+void SDL_EnableQuitAtExit(void)
+{
+	if ( ! SDL_exit_thread ) {
+		SDL_exit_thread = SDL_ThreadID();
+	}
+}
+#endif
+
 int SDL_InitSubSystem(Uint32 flags)
 {
+#ifdef WARPUP
+	SDL_EnableQuitAtExit();
+#endif
 #if !SDL_TIMERS_DISABLED
 	/* Initialize the timer subsystem */
 	if ( ! ticks_started ) {

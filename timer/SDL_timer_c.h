@@ -44,3 +44,6 @@ extern void SDL_TimerQuit(void);
 
 /* This function is called from the SDL event thread if it is available */
 extern void SDL_ThreadedTimerCheck(void);
+#ifdef WARPUP
+extern Uint32 SDL_ThreadedTimerWait(void);
+#endif

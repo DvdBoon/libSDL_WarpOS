@@ -43,6 +43,15 @@ static char rcsid =
 
 #include "SDL_cgximage_c.h"
 
+#ifdef WARPUP
+#pragma pack(push,2)
+#include <graphics/modeid.h>
+#include <powerpc/powerpc.h>
+#include <powerpc/powerpc_protos.h>
+#pragma pack(pop)
+#include "SDL_cgxmodes.h"
+#endif
+
 #define CGX_DEBUG
 
 static void set_best_resolution(_THIS, int width, int height)
@@ -122,6 +131,82 @@ static void add_visual(_THIS, int depth, int class)
 #define TrueColor 1
 #define PseudoColor 2
 
+#ifdef WARPUP
+static int read_modes(_THIS)
+{
+	extern void CGX_ReadModes68k(void);
+	static const Uint8 depths[CGX_MODE_VISUALS] = { 32, 24, 16, 15, 8 };
+	struct PPCArgs args;
+	CGX_ModeJob job;
+	CGX_ModeSize *sizes = NULL;
+	ULONG max = 128, n;
+	int i, nmodes = 0;
+
+	job.CyberGfxBase = CyberGfxBase;
+	job.GfxBase = GfxBase;
+	for ( i = 0; i < CGX_MODE_VISUALS; ++i )
+		job.Visuals[i].Depth = depths[i];
+
+	for ( ;; ) {
+		sizes = (CGX_ModeSize *)malloc(max * sizeof(*sizes));
+		if ( sizes == NULL )
+			return -1;
+		job.Sizes = sizes;
+		job.MaxSizes = max;
+		job.NumSizes = 0;
+
+		args.PP_Code = (APTR)CGX_ReadModes68k;
+		args.PP_Offset = 0;
+		args.PP_Flags = 0;
+		args.PP_Stack = NULL;
+		args.PP_StackSize = 0;
+		args.PP_Regs[PPREG_A0] = (ULONG)&job;
+		if ( Run68K(&args) != PPERR_SUCCESS || job.NumSizes == 0 ) {
+			free(sizes);
+			return -1;
+		}
+		if ( job.NumSizes <= max )
+			break;
+		max = job.NumSizes;
+		free(sizes);
+	}
+
+	this->hidden->nvisuals = 0;
+	for ( i = 0; i < CGX_MODE_VISUALS; ++i ) {
+		if ( job.Visuals[i].ID != INVALID_ID ) {
+			int v = this->hidden->nvisuals++;
+
+			this->hidden->visuals[v].depth = depths[i];
+			this->hidden->visuals[v].visual = job.Visuals[i].ID;
+			this->hidden->visuals[v].bpp = job.Visuals[i].BytesPerPixel;
+		}
+	}
+
+	SDL_modelist = (SDL_Rect **)calloc(job.NumSizes + 1, sizeof(SDL_Rect *));
+	for ( n = 0; SDL_modelist && n < job.NumSizes; ++n ) {
+		for ( i = 0; i < nmodes; ++i ) {
+			if ( SDL_modelist[i]->w == sizes[n].w && SDL_modelist[i]->h == sizes[n].h )
+				break;
+		}
+		if ( i < nmodes )
+			continue;
+		SDL_modelist[nmodes] = (SDL_Rect *)calloc(1, sizeof(SDL_Rect));
+		if ( SDL_modelist[nmodes] == NULL )
+			break;
+		SDL_modelist[nmodes]->w = sizes[n].w;
+		SDL_modelist[nmodes]->h = sizes[n].h;
+		++nmodes;
+	}
+	free(sizes);
+
+	if ( nmodes == 0 || this->hidden->nvisuals == 0 ) {
+		CGX_FreeVideoModes(this);
+		return -1;
+	}
+	return 0;
+}
+#endif
+
 int CGX_GetVideoModes(_THIS)
 {
     int i;
@@ -129,6 +214,11 @@ int CGX_GetVideoModes(_THIS)
 	int nmodes=0;
 
 	SDL_modelist=NULL;
+
+#ifdef WARPUP
+	if ( read_modes(this) == 0 )
+		return 0;
+#endif
 
 	nextid=NextDisplayInfo(INVALID_ID);
 

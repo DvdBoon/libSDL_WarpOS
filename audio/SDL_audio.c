@@ -125,7 +125,30 @@ int SDL_AudioInit(const char *driver_name);
 void SDL_AudioQuit(void);
 
 #ifdef SDL_AUDIO_DRIVER_AHI
-static int audio_configured = 0;
+extern void SDL_CopyThreadError(SDL_Thread *thread);
+
+static volatile int audio_configured = 0;
+
+static void SDL_AbandonAudio(SDL_AudioDevice *audio)
+{
+	audio->enabled = 0;
+	SDL_mutexV(audio->mixer_lock);
+}
+#endif
+
+#ifdef WARPUP
+extern void SDL_EnableQuitAtExit(void);
+
+void SDL_AudioUnlockAtExit(void)
+{
+	SDL_AudioDevice *audio = current_audio;
+
+	if ( audio && audio->mixer_lock ) {
+		while ( SDL_mutexV(audio->mixer_lock) == 0 ) {
+			continue;
+		}
+	}
+}
 #endif
 
 /* The general mixing thread function */
@@ -145,6 +168,7 @@ int SDLCALL SDL_RunAudio(void *audiop)
 	if(audio->OpenAudio(audio, &audio->spec)==-1)
 	{
 		D(bug("Open audio failed...\n"));
+		audio_configured = -1;
 		return(-1);
 	}
 #endif
@@ -339,6 +363,10 @@ int SDL_AudioInit(const char *driver_name)
 {
 	SDL_AudioDevice *audio;
 	int i = 0, idx;
+
+#ifdef WARPUP
+	SDL_EnableQuitAtExit();
+#endif
 
 	/* Check to make sure we don't overwrite 'current_audio' */
 	if ( current_audio != NULL ) {
@@ -557,7 +585,20 @@ int SDL_OpenAudio(SDL_AudioSpec *desired, SDL_AudioSpec *obtained)
 	}
 
 	while(!audio_configured)
+#ifdef WARPUP
+		SDL_Delay(5);
+#else
 		SDL_Delay(100);
+#endif
+
+	if ( audio_configured < 0 ) {
+		SDL_CopyThreadError(audio->thread);
+		audio_configured = 0;
+		SDL_AbandonAudio(audio);
+		SDL_CloseAudio();
+		return(-1);
+	}
+	audio->opened = 1;
 #endif
 
 	/* If the audio driver changes the buffer size, accept it */
@@ -569,6 +610,9 @@ int SDL_OpenAudio(SDL_AudioSpec *desired, SDL_AudioSpec *obtained)
 	/* Allocate a fake audio memory buffer */
 	audio->fake_stream = SDL_AllocAudioMem(audio->spec.size);
 	if ( audio->fake_stream == NULL ) {
+#ifdef SDL_AUDIO_DRIVER_AHI
+		SDL_AbandonAudio(audio);
+#endif
 		SDL_CloseAudio();
 		SDL_OutOfMemory();
 		return(-1);
@@ -586,6 +630,9 @@ int SDL_OpenAudio(SDL_AudioSpec *desired, SDL_AudioSpec *obtained)
 					desired->freq,
 			audio->spec.format, audio->spec.channels,
 					audio->spec.freq) < 0 ) {
+#ifdef SDL_AUDIO_DRIVER_AHI
+			SDL_AbandonAudio(audio);
+#endif
 			SDL_CloseAudio();
 			return(-1);
 		}
@@ -595,6 +642,9 @@ int SDL_OpenAudio(SDL_AudioSpec *desired, SDL_AudioSpec *obtained)
 			audio->convert.buf =(Uint8 *)SDL_AllocAudioMem(
 			   audio->convert.len*audio->convert.len_mult);
 			if ( audio->convert.buf == NULL ) {
+#ifdef SDL_AUDIO_DRIVER_AHI
+				SDL_AbandonAudio(audio);
+#endif
 				SDL_CloseAudio();
 				SDL_OutOfMemory();
 				return(-1);

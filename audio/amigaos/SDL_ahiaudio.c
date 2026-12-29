@@ -109,6 +109,23 @@ static void Sys_Wait68k(struct AHIRequest *req, struct MsgPort *msg){
      Run68K(&args);
 }
 
+#ifdef WARPUP
+static void Sys_Play68k(struct AHIRequest *req, struct AHIRequest *last)
+{
+	extern void Play68k();
+	struct PPCArgs args;
+
+	args.PP_Code = (APTR)Play68k;
+	args.PP_Offset = 0;
+	args.PP_Flags = 0;
+	args.PP_Stack = NULL;
+	args.PP_StackSize = 0;
+	args.PP_Regs[PPREG_A0] = (ULONG)req;
+	args.PP_Regs[PPREG_A1] = (ULONG)last;
+	Run68K(&args);
+}
+#endif
+
 void static AHI_WaitAudio(_THIS)
 {
 	struct AHIRequest *req;
@@ -177,7 +194,7 @@ static void AHI_PlayAudio(_THIS)
 				*buf4++ ^= 0x80808080;
 				mixbufsize -= 8;
 			}
-			while (mixbufsize >= 8);
+			while (mixbufsize > 0);
 		}
 		break;
 
@@ -194,7 +211,7 @@ static void AHI_PlayAudio(_THIS)
 				buf += 4;
 				mixbufsize -= 8;
 			}
-			while (mixbufsize > 8);
+			while (mixbufsize > 0);
 		}
 		break;
 
@@ -208,19 +225,24 @@ static void AHI_PlayAudio(_THIS)
 
 			do
 			{
-				UWORD sample = *buf;
-				*buf++ = ((sample >> 8) | (sample << 8)) - 32768;
-				*buf++ = ((sample >> 8) | (sample << 8)) - 32768;
-				*buf++ = ((sample >> 8) | (sample << 8)) - 32768;
-				*buf++ = ((sample >> 8) | (sample << 8)) - 32768;
+				buf[0] = ((buf[0] >> 8) | (buf[0] << 8)) - 32768;
+				buf[1] = ((buf[1] >> 8) | (buf[1] << 8)) - 32768;
+				buf[2] = ((buf[2] >> 8) | (buf[2] << 8)) - 32768;
+				buf[3] = ((buf[3] >> 8) | (buf[3] << 8)) - 32768;
+				buf += 4;
 				mixbufsize -= 8;
 			}
-			while (mixbufsize > 8);
+			while (mixbufsize > 0);
 		}
 		break;
 	}
 
+#ifdef WARPUP
+	Sys_Play68k(req, hidden->playing ? &hidden->audio_req[current2] : NULL);
+	hidden->audio_req[current2].ahir_Std.io_Data = NULL;
+#else
 	SendIO((struct IORequest *)req);
+#endif
 	hidden->current_buffer = current2;
 	hidden->playing = 1;
 }
@@ -257,7 +279,7 @@ static void AHI_CloseAudio(_THIS)
 static int AHI_OpenAudio(_THIS, SDL_AudioSpec *spec)
 {	
 	struct SDL_PrivateAudioData *hidden = this->hidden;
-	size_t l1size;
+	size_t l1size, bufsize;
 
 	D(bug("[SDL] AHI_OpenAudio()\n"));
 
@@ -342,11 +364,11 @@ static int AHI_OpenAudio(_THIS, SDL_AudioSpec *spec)
 	l1size = DataL1LineSize;
 
 	/* Align size to L1 cache line size */
-	hidden->size = (hidden->size + l1size - 1) & ~(l1size - 1);
+	bufsize = (hidden->size + l1size - 1) & ~(l1size - 1);
 
 	/* Allocate mixing buffer aligned to L1 cache line size*/
-	hidden->mixbuf[0] = (Uint8 *)AllocVecPPC(hidden->size, MEMF_ANY, l1size);
-	hidden->mixbuf[1] = (Uint8 *)AllocVecPPC(hidden->size, MEMF_ANY, l1size);
+	hidden->mixbuf[0] = (Uint8 *)AllocVecPPC(bufsize, MEMF_ANY, l1size);
+	hidden->mixbuf[1] = (Uint8 *)AllocVecPPC(bufsize, MEMF_ANY, l1size);
 
 	if ((hidden->mixbuf[0] == NULL) || (hidden->mixbuf[1] == NULL))
 	{
@@ -436,6 +458,9 @@ static void AHI_ThreadInit(_THIS)
 	CopyMemPPC(&hidden->ctrl_req, &hidden->audio_req[1], sizeof(struct AHIRequest));
 
 	SetTaskPri(task, 1);
+#ifdef WARPUP
+	SetNiceValue(FindTaskPPC(NULL), -20);
+#endif
 }
 
 static void Audio_DeleteDevice(SDL_AudioDevice *device)
