@@ -22,6 +22,9 @@
 /* $Id$ */
 
 #include "SDLnetsys.h"
+#if defined(WARPUP)
+#include "SDLnet_wos_ppc.h"
+#endif
 #include "SDL_net.h"
 
 /* The network API for TCP sockets */
@@ -33,10 +36,78 @@
 struct _TCPsocket {
 	int ready;
 	SOCKET channel;
+#if defined(WARPUP)
+	struct WOSNET_Socket *net;
+#endif
 	IPaddress remoteAddress;
 	IPaddress localAddress;
 	int sflag;
 };
+
+#if defined(WARPUP)
+
+static TCPsocket SDLNet_TCP_NewSocket(int sflag, Uint32 host, Uint16 port)
+{
+	TCPsocket sock = (TCPsocket)malloc(sizeof(*sock));
+
+	if ( sock != NULL ) {
+		memset(sock, 0, sizeof(*sock));
+		sock->channel = INVALID_SOCKET;
+		sock->net = WOSNET_NewSocket(sflag ? WOSNET_SERVER : WOSNET_CLIENT);
+		sock->sflag = sflag;
+		sock->remoteAddress.host = host;
+		sock->remoteAddress.port = port;
+		if ( sock->net == NULL ) {
+			free(sock);
+			sock = NULL;
+		}
+	}
+	if ( sock == NULL ) {
+		SDLNet_SetError("Out of memory");
+	}
+	return(sock);
+}
+
+TCPsocket SDLNet_TCP_Open(IPaddress *ip)
+{
+	const int server = (ip->host == INADDR_NONE) || (ip->host == INADDR_ANY);
+	const Uint32 host = server ? INADDR_ANY : ip->host;
+	TCPsocket sock = SDLNet_TCP_NewSocket(server, host, ip->port);
+
+	if ( sock != NULL ) {
+		sock->channel = WOSNET_OpenTCP(sock->net, host, ip->port, server);
+		if ( sock->channel == INVALID_SOCKET ) {
+			SDLNet_TCP_Close(sock);
+			sock = NULL;
+		}
+	}
+	return(sock);
+}
+
+TCPsocket SDLNet_TCP_Accept(TCPsocket server)
+{
+	TCPsocket sock;
+	WOSNET_Peer peer;
+
+	if ( ! server->sflag ) {
+		SDLNet_SetError("Only server sockets can accept()");
+		return(NULL);
+	}
+	server->ready = 0;
+
+	if ( ! WOSNET_NextClient(server->net, &peer) ) {
+		SDLNet_SetError("accept() failed");
+		return(NULL);
+	}
+	sock = SDLNet_TCP_NewSocket(0, peer.host, (Uint16)peer.port);
+	if ( sock != NULL ) {
+		WOSNET_TakeClient(server->net, sock->net);
+		sock->channel = peer.fd;
+	}
+	return(sock);
+}
+
+#else
 
 /* Open a TCP network socket
    If 'remote' is NULL, this creates a local server socket on the given port,
@@ -215,6 +286,8 @@ error_return:
 	return(NULL);
 }
 
+#endif
+
 /* Get the IP address of the remote system associated with the socket.
    If the socket is a server socket, this function returns NULL.
 */
@@ -225,6 +298,40 @@ IPaddress *SDLNet_TCP_GetPeerAddress(TCPsocket sock)
 	}
 	return(&sock->remoteAddress);
 }
+
+#if defined(WARPUP)
+
+int SDLNet_TCP_Send(TCPsocket sock, const void *datap, int len)
+{
+	if ( sock->sflag ) {
+		SDLNet_SetError("Server sockets cannot send");
+		return(-1);
+	}
+	return(WOSNET_SendTCP(sock->net, datap, len));
+}
+
+int SDLNet_TCP_Recv(TCPsocket sock, void *data, int maxlen)
+{
+	int len;
+
+	if ( sock->sflag ) {
+		SDLNet_SetError("Server sockets cannot receive");
+		return(-1);
+	}
+	len = WOSNET_RecvTCP(sock->net, data, maxlen);
+	sock->ready = 0;
+	return(len);
+}
+
+void SDLNet_TCP_Close(TCPsocket sock)
+{
+	if ( sock != NULL ) {
+		WOSNET_FreeSocket(sock->net);
+		free(sock);
+	}
+}
+
+#else
 
 /* Send 'len' bytes of 'data' over the non-server socket 'sock'
    This function returns the actual amount of data sent.  If the return value
@@ -293,3 +400,5 @@ void SDLNet_TCP_Close(TCPsocket sock)
 		free(sock);
 	}
 }
+
+#endif

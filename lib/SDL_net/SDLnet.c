@@ -26,6 +26,9 @@
 #include "SDL_endian.h"
 
 #include "SDLnetsys.h"
+#if defined(WARPUP)
+#include "SDLnet_wos_ppc.h"
+#endif
 #include "SDL_net.h"
 
 
@@ -90,6 +93,9 @@ void SDLNet_Quit(void)
 		return;
 	}
 	if ( --SDLNet_started == 0 ) {
+#if defined(WARPUP)
+		WOSNET_Quit();
+#endif
 #ifdef __USE_W32_SOCKETS
 		/* Clean up windows networking */
 		if ( WSACleanup() == SOCKET_ERROR ) {
@@ -110,6 +116,62 @@ void SDLNet_Quit(void)
 #endif
 	}
 }
+
+#if defined(WARPUP)
+
+int SDLNet_ResolveHost(IPaddress *address, const char *host, Uint16 port)
+{
+	int retval = 0;
+
+	if ( host == NULL ) {
+		address->host = INADDR_ANY;
+	} else {
+		retval = WOSNET_FindHost(host, &address->host);
+	}
+	address->port = SDL_SwapBE16(port);
+	return(retval);
+}
+
+const char *SDLNet_ResolveIP(const IPaddress *ip)
+{
+	static char name[256];
+
+	if ( WOSNET_FindName(ip->host, name, sizeof(name)) < 0 ) {
+		const Uint8 *b = (const Uint8 *)&ip->host;
+
+		SDL_snprintf(name, sizeof(name), "%d.%d.%d.%d", b[0], b[1], b[2], b[3]);
+	}
+	return(name);
+}
+
+#define SDLNET_LISTSIZE	4096
+
+int SDLNet_GetLocalAddresses(IPaddress *addresses, int maxcount)
+{
+	char *data = (char *)malloc(SDLNET_LISTSIZE);
+	const int used = data ? WOSNET_ListAddresses(data, SDLNET_LISTSIZE) : 0;
+	int at = 0, count = 0;
+
+	while ( at + (int)sizeof(struct ifreq) <= used ) {
+		const struct ifreq *ifr = (const struct ifreq *)(data + at);
+		const int extra = (int)ifr->ifr_addr.sa_len - (int)sizeof(ifr->ifr_addr);
+
+		if ( ifr->ifr_addr.sa_family == AF_INET ) {
+			if ( count < maxcount ) {
+				const struct sockaddr_in *sock_addr = (const struct sockaddr_in *)&ifr->ifr_addr;
+
+				addresses[count].host = sock_addr->sin_addr.s_addr;
+				addresses[count].port = sock_addr->sin_port;
+			}
+			++count;
+		}
+		at += (int)sizeof(*ifr) + SDL_max(extra, 0);
+	}
+	free(data);
+	return(count);
+}
+
+#else
 
 /* Resolve a host name and port to an IP address in network form */
 int SDLNet_ResolveHost(IPaddress *address, const char *host, Uint16 port)
@@ -235,6 +297,8 @@ int SDLNet_GetLocalAddresses(IPaddress *addresses, int maxcount)
 #endif
 	return count;
 }
+
+#endif
 
 #if !SDL_DATA_ALIGNED /* function versions for binary compatibility */
 

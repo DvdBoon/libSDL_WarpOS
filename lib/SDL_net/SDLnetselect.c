@@ -22,6 +22,9 @@
 /* $Id$ */
 
 #include "SDLnetsys.h"
+#if defined(WARPUP)
+#include "SDLnet_wos_ppc.h"
+#endif
 #include "SDL_net.h"
 
 /* The select() API for network sockets */
@@ -29,6 +32,9 @@
 struct SDLNet_Socket {
 	int ready;
 	SOCKET channel;
+#if defined(WARPUP)
+	struct WOSNET_Socket *net;
+#endif
 };
 
 struct _SDLNet_SocketSet {
@@ -100,6 +106,72 @@ int SDLNet_DelSocket(SDLNet_SocketSet set, SDLNet_GenericSocket sock)
 	return(set->numsockets);
 }
 
+#if defined(WARPUP)
+
+static int SDLNet_CountReady(SDLNet_SocketSet set)
+{
+	int i, ready = 0;
+
+	for ( i=0; i<set->numsockets; ++i ) {
+		if ( WOSNET_HasData(set->sockets[i]->net) ) {
+			++ready;
+		}
+	}
+	return(ready);
+}
+
+int SDLNet_CheckSockets(SDLNet_SocketSet set, Uint32 timeout)
+{
+	const Uint32 start = SDL_GetTicks();
+	int i, ready;
+
+	if ( set->numsockets == 0 ) {
+		SDL_Delay(timeout);
+		return(0);
+	}
+
+	SDLNet_SetLastError(0);
+	for ( ; ; ) {
+		const Uint32 used = SDL_GetTicks() - start;
+		const Uint32 left = (used < timeout) ? (timeout - used) : 0;
+
+		ready = SDLNet_CountReady(set);
+		if ( WOSNET_HasEvents() ) {
+			if ( WOSNET_MustFetch() ) {
+				if ( WOSNET_Fetch(0) < 0 ) {
+					return(-1);
+				}
+				ready = SDLNet_CountReady(set);
+			}
+			if ( ready || !left ) {
+				break;
+			}
+			WOSNET_WaitEvent(left);
+		} else {
+			WOSNET_SetWaiting(NULL);
+			for ( i=0; i<set->numsockets; ++i ) {
+				WOSNET_SetWaiting(set->sockets[i]->net);
+			}
+			if ( WOSNET_Fetch(ready ? 0 : left) < 0 ) {
+				return(-1);
+			}
+			ready = SDLNet_CountReady(set);
+			if ( ready || !left ) {
+				break;
+			}
+		}
+	}
+
+	for ( i=0; i<set->numsockets; ++i ) {
+		if ( WOSNET_HasData(set->sockets[i]->net) ) {
+			set->sockets[i]->ready = 1;
+		}
+	}
+	return(ready);
+}
+
+#else
+
 /* This function checks to see if data is available for reading on the
    given set of sockets.  If 'timeout' is 0, it performs a quick poll,
    otherwise the function returns when either data is available for
@@ -151,6 +223,8 @@ int SDLNet_CheckSockets(SDLNet_SocketSet set, Uint32 timeout)
 	}
 	return(retval);
 }
+
+#endif
  
 /* Free a set of sockets allocated by SDL_NetAllocSocketSet() */
 extern void SDLNet_FreeSocketSet(SDLNet_SocketSet set)
