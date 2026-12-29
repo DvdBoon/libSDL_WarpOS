@@ -29,6 +29,9 @@ static char rcsid =
 #pragma pack(push,2)
 #include <proto/exec.h>
 #include <devices/input.h>
+#include <proto/graphics.h>
+#include <powerpc/powerpc.h>
+#include <powerpc/powerpc_protos.h>
 #pragma pack(pop)
 
 #include "SDL_error.h"
@@ -43,9 +46,60 @@ static char rcsid =
 struct WMcursor
 {
 	UWORD *image;
+	UWORD *shape;
 	WORD	width, height;
 	WORD	offx, offy;
+	int	white, black;
 };
+
+static void amiga_PaintWMCursor(WMcursor *cursor, int white, int black)
+{
+	const UWORD *shape = cursor->shape;
+	UWORD *line = cursor->image + 2;
+	int y;
+
+	if (cursor->white == white && cursor->black == black)
+		return;
+
+	for (y = 0; y < cursor->height; y++, shape += 2, line += 2)
+	{
+		line[0] = ((white & 1) ? shape[0] : 0) | ((black & 1) ? shape[1] : 0);
+		line[1] = ((white & 2) ? shape[0] : 0) | ((black & 2) ? shape[1] : 0);
+	}
+
+	cursor->white = white;
+	cursor->black = black;
+}
+
+static void amiga_ChoosePens(const ULONG rgb[9], int *white, int *black)
+{
+	Uint32 best = ~0U, light[3], dark[3];
+	int w, b, i;
+
+	for (w = 0; w < 3; w++)
+	{
+		light[w] = dark[w] = 0;
+		for (i = 0; i < 3; i++)
+		{
+			const Uint32 c = rgb[w * 3 + i] >> 24;
+
+			light[w] += (255 - c) * (255 - c);
+			dark[w] += c * c;
+		}
+	}
+	for (w = 0; w < 3; w++)
+	{
+		for (b = 0; b < 3; b++)
+		{
+			if (w != b && light[w] + dark[b] < best)
+			{
+				best = light[w] + dark[b];
+				*white = w + 1;
+				*black = b + 1;
+			}
+		}
+	}
+}
 
 void amiga_FreeWMCursor(_THIS, WMcursor *cursor)
 {
@@ -62,6 +116,8 @@ void amiga_FreeWMCursor(_THIS, WMcursor *cursor)
 
 		if (cursor->image)
 			free(cursor->image);
+		if (cursor->shape)
+			free(cursor->shape);
 
 		free(cursor);
 	}
@@ -78,28 +134,35 @@ WMcursor *amiga_CreateWMCursor(_THIS, Uint8 *data, Uint8 *mask, int w, int h, in
 		cursor->offx   = -hot_x;
 		cursor->offy   = -hot_y;
 
-		if ((cursor->image = malloc(h * sizeof(ULONG) + 8)))
-		{
-			ULONG y, *p;
+		cursor->white  = 0;
+		cursor->black  = 0;
+		cursor->image  = calloc(h + 2, 2 * sizeof(UWORD));
+		cursor->shape  = malloc(h * 2 * sizeof(UWORD));
 
-			p = (ULONG *)(cursor->image + 2);
+		if (cursor->image && cursor->shape)
+		{
+			UWORD *shape = cursor->shape;
+			int y;
 
 			for (y = 0; y < h; y++)
 			{
-				if (w <= 8)
+				UWORD m = *mask++ << 8;
+				UWORD d = *data++ << 8;
+
+				if (w > 8)
 				{
-					*p++ = (*mask++) << 24 | (*data++) << 8;
+					m |= *mask++;
+					d |= *data++;
 				}
-				else
-				{
-					*p++ = mask[0] << 24 | mask[1] << 16 | data[0] << 8 | data[1];
-					data += 2;
-					mask += 2;
-				}
+				*shape++ = m & ~d;
+				*shape++ = d;
 			}
+			amiga_PaintWMCursor(cursor, 1, 3);
 		}
 		else
 		{
+			free(cursor->image);
+			free(cursor->shape);
 			free(cursor);
 			cursor = NULL;
 		}
@@ -110,7 +173,7 @@ WMcursor *amiga_CreateWMCursor(_THIS, Uint8 *data, Uint8 *mask, int w, int h, in
 	return cursor;
 }
 
-ULONG BlankPointer[1];
+ULONG BlankPointer[3];
 
 int amiga_ShowWMCursor(_THIS, WMcursor *cursor)
 {
@@ -126,6 +189,12 @@ int amiga_ShowWMCursor(_THIS, WMcursor *cursor)
 
 		if (cursor)
 		{
+			ULONG rgb[9];
+			int white = 1, black = 3;
+
+			GetRGB32(SDL_Window->WScreen->ViewPort.ColorMap, 17, 3, rgb);
+			amiga_ChoosePens(rgb, &white, &black);
+			amiga_PaintWMCursor(cursor, white, black);
 			SetPointer(SDL_Window, cursor->image, cursor->height, cursor->width, cursor->offx, cursor->offy);
 		}
 		else
@@ -138,6 +207,33 @@ int amiga_ShowWMCursor(_THIS, WMcursor *cursor)
 
 	return 1;
 }
+
+#if defined(WARPUP)
+extern void amiga_WarpPointer68k(void);
+extern void amiga_SetMoves68k(void);
+
+static ULONG amiga_CallMouse(APTR code, struct Window *window, const void *a1, ULONG d0, ULONG d1)
+{
+	struct PPCArgs args;
+
+	args.PP_Code      = code;
+	args.PP_Offset    = 0;
+	args.PP_Flags     = 0;
+	args.PP_Stack     = NULL;
+	args.PP_StackSize = 0;
+	args.PP_Regs[PPREG_A0] = (ULONG)window;
+	args.PP_Regs[PPREG_A1] = (ULONG)a1;
+	args.PP_Regs[PPREG_D0] = d0;
+	args.PP_Regs[PPREG_D1] = d1;
+	return Run68K(&args) == PPERR_SUCCESS ? args.PP_Regs[PPREG_D0] : 0;
+}
+
+static ULONG amiga_SetMoves(struct Window *window, ULONG flags)
+{
+	return amiga_CallMouse((APTR)amiga_SetMoves68k, window, IntuitionBase, flags,
+			(flags & IDCMP_DELTAMOVE) ? AMIGA_DELTA_QUEUE : DEFAULTMOUSEQUEUE);
+}
+#endif
 
 /* Check to see if we need to enter or leave mouse relative mode */
 void amiga_CheckMouseMode(_THIS)
@@ -161,6 +257,11 @@ void amiga_CheckMouseMode(_THIS)
 	{
 		D(bug("relative mouse move\n"));
 		mouse_relative = 1;
+#if defined(WARPUP)
+		if (SDL_Window && amiga_SetMoves(SDL_Window, flags|IDCMP_DELTAMOVE))
+			;
+		else
+#endif
 		if (SDL_Window)
 		        ModifyIDCMP(SDL_Window, flags|IDCMP_DELTAMOVE);
 	}
@@ -169,6 +270,11 @@ void amiga_CheckMouseMode(_THIS)
 		/* non-relative mode */
 		D(bug("mouse in non-relative mode\n"));
 		mouse_relative = 0;
+#if defined(WARPUP)
+		if (SDL_Window && amiga_SetMoves(SDL_Window, flags))
+			;
+		else
+#endif
 		if (SDL_Window)
 		        ModifyIDCMP(SDL_Window, flags);
 	}
@@ -181,6 +287,19 @@ void amiga_CheckMouseMode(_THIS)
 void amiga_WarpWMCursor(_THIS, Uint16 x, Uint16 y)
 {
 	D(bug("[SDL] amiga_WarpWMCursor(%ld, %ld)\n", x, y));
+
+#if defined(WARPUP)
+	if (!mouse_relative && SDL_Window)
+	{
+		ULONG done;
+
+		SDL_Lock_EventThread();
+		done = amiga_CallMouse((APTR)amiga_WarpPointer68k, SDL_Window, "input.device", x, y);
+		SDL_Unlock_EventThread();
+		if (done)
+			return;
+	}
+#endif
 
 	if (mouse_relative)
 	{

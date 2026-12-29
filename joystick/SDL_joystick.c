@@ -409,7 +409,7 @@ void SDL_JoystickQuit(void)
 
 	if (SDL_joysticks != NULL) {
 		for (i = 0; i < numsticks; i++) {
-			SDL_Joystick *stick = SDL_joysticks[i];
+			SDL_Joystick *stick = SDL_joysticks[0];
 			if (stick && (stick->ref_count >= 1)) {
 				stick->ref_count = 1;
 				SDL_JoystickClose(stick);

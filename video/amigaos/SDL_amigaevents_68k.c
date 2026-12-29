@@ -41,51 +41,21 @@ static char rcsid =
 #include <proto/keymap.h>
 #endif
 
-#define JP_ANALOGUE_PORT_MAGIC (1<<16) /* port offset to force analogue readout */
-#define MAX_JOYSTICKS 4 /* lowlevel.library is limited to 4 ports */
-#define NO_LOWLEVEL_EXT
-
-struct JoyData {
-	int data_norm;
-#ifndef NO_LOWLEVEL_EXT
-	int data_ext;
-#endif
-};
+#include "../../joystick/amiga/SDL_amigajoy.h"
 
 extern struct Library *LowLevelBase;
 extern struct Library *KeymapBase;
 extern struct ExecBase *SysBase;
 
-/* lowlevel portNumber 0 <-> 1 */
-__attribute__((section("startup")))
-static int PortIndex68k(int index)
-{
-	switch(index)
-	{
-		case 0:
-			return 1;
-			break;
-
-		case 1:
-			return 0;
-			break;
-
-		default:
-			break;
-	}
-
-	return index;
-}
-
 /* Called from PPC through Run68K with these registers loaded, so the
    convention is part of the interface.  vbcc puts __reg("a1") before the
    parameter, gcc puts asm("a1") after it. */
 #ifdef __VBCC__
-int GetMessages68k(__reg("a1") struct MsgPort *port, __reg("a0") struct MsgStruct *msg, __reg("a2") struct JoyData *myjoydata, __reg("d0") int maxmsg,
+int GetMessages68k(__reg("a1") struct MsgPort *port, __reg("a0") struct MsgStruct *msg, __reg("a2") struct JoyRead *joy, __reg("d0") int maxmsg,
 	__reg("a3") ULONG unicode)
 #else
 __attribute__((section("startup")))
-int GetMessages68k(struct MsgPort *port asm("a1"), struct MsgStruct *msg asm("a0"), struct JoyData *myjoydata asm("a2"), int maxmsg asm("d0"),
+int GetMessages68k(struct MsgPort *port asm("a1"), struct MsgStruct *msg asm("a0"), struct JoyRead *joy asm("a2"), int maxmsg asm("d0"),
 	ULONG unicode asm("a3"))
 #endif
 {
@@ -100,19 +70,19 @@ int GetMessages68k(struct MsgPort *port asm("a1"), struct MsgStruct *msg asm("a0
 
 	//SysBase = *(struct ExecBase **)4L;
 
-	if ((LowLevelBase) && (myjoydata))
+	if ((LowLevelBase) && (joy))
 	{
-		for(z = 0; z < MAX_JOYSTICKS; z++)
+		for(z = 0; z < AMIGA_JOY_PORTS; z++)
 		{
-			myjoydata[z].data_norm = ReadJoyPort(PortIndex68k(z));
-
-			#ifndef NO_LOWLEVEL_EXT
-			myjoydata[z].data_ext = ReadJoyPort(PortIndex68k(z) + JP_ANALOGUE_PORT_MAGIC);
-			#endif
+			if (joy->PortMask & (1UL << z))
+				joy->State[z] = ReadJoyPort(z);
 		}
+
+		if (joy->StickMouse && (joy->PortMask & (1UL << AMIGA_MOUSE_PORT)))
+			joy->State[AMIGA_MOUSE_PORT] = amiga_UpdateStickMouse(joy->StickMouse, joy->Window, joy->State[AMIGA_MOUSE_PORT]);
 	}
 
-	while ((imsg = (struct IntuiMessage *)GetMsg(port)))
+	while (i < maxmsg && (imsg = (struct IntuiMessage *)GetMsg(port)))
 	{
 		if (i < maxmsg)
 		{

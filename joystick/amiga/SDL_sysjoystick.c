@@ -50,6 +50,7 @@ static char rcsid =
 #include <proto/exec.h>
 #include <proto/lowlevel.h>
 #include <proto/graphics.h>
+#include <powerpc/powerpc.h>
 #include <powerpc/powerpc_protos.h>
 #pragma pack()
 #include "mydebug.h"
@@ -60,20 +61,14 @@ static char rcsid =
 #include "SDL_joystick.h"
 #include "../SDL_sysjoystick.h"
 #include "../SDL_joystick_c.h"
+#include "SDL_amigajoy.h"
 
-/* The maximum number of joysticks we'll detect */
-#define MAX_JOYSTICKS 4 /* lowlevel.library is limited to 4 ports */
+#define PAD_BUTTONS      7
+#define JOYSTICK_BUTTONS 2
 
 /* Directions/Axis differences */
 #define MOS_PLUS  32767 /* was 127, changed by Henes (20040801) */
 #define MOS_MINUS -32768 /* was -127 */
-
-#ifndef JP_TYPE_ANALOGUE
-#define JP_TYPE_ANALOGUE  (14<<28)	  /* port has analogue joystick  */
-#define JP_XAXIS_MASK	(255<<0)	/* horizontal position */
-#define JP_YAXIS_MASK	(255<<8)	/* vertical position */
-#define JP_ANALOGUE_PORT_MAGIC (1<<16) /* port offset to force analogue readout */
-#endif
 
 /* Function to scan the system for joysticks.
  * This function should set SDL_numjoysticks to the number of available
@@ -83,7 +78,13 @@ static char rcsid =
 
 struct Library *LowLevelBase = NULL;
 
-struct JoyData *myjoydata = NULL;
+static int joy_port[AMIGA_JOY_PORTS];
+static int joy_is_pad[AMIGA_JOY_PORTS];
+static int joy_count = 0;
+static ULONG joy_open = 0;
+static ULONG joy_fresh = 0;
+static ULONG joy_state[AMIGA_JOY_PORTS];
+static struct StickMouse *stick_mouse = NULL;
 
 static const unsigned long joybut[] =
 {
@@ -105,39 +106,114 @@ static const unsigned long joybut[] =
 struct joystick_hwdata
 {
 	ULONG joystate;
-#ifndef NO_LOWLEVEL_EXT
-	ULONG joystate_ext;
-	ULONG supports_analog;
-#endif
+	int port;
+	int is_pad;
 };
 
-/* lowlevel portNumber 0 <-> 1 */
-static int PortIndex(int index)
+static ULONG CallStickMouse(APTR code, const void *a0, const void *a1, APTR a2, const void *a3)
 {
-	switch(index)
-	{
-		case 0:
-			return 1;
-			break;
+	struct PPCArgs args;
 
-		case 1:
-			return 0;
-			break;
-
-		default:
-			break;
-	}
-
-	return index;
+	args.PP_Code      = code;
+	args.PP_Offset    = 0;
+	args.PP_Flags     = 0;
+	args.PP_Stack     = NULL;
+	args.PP_StackSize = 0;
+	args.PP_Regs[PPREG_A0] = (ULONG)a0;
+	args.PP_Regs[PPREG_A1] = (ULONG)a1;
+	args.PP_Regs[PPREG_A2] = (ULONG)a2;
+	args.PP_Regs[PPREG_A3] = (ULONG)a3;
+	return Run68K(&args) == PPERR_SUCCESS ? args.PP_Regs[PPREG_D0] : 0;
 }
 
-#define MAX_JOY_NAME 64
-static char SDL_JoyNames[MAX_JOYSTICKS * MAX_JOY_NAME];
+static void StopStickMouse(void)
+{
+	struct StickMouse *sm = stick_mouse;
+
+	if(sm)
+	{
+		stick_mouse = NULL;
+		CallStickMouse((APTR)amiga_RemoveStickMouse68k, sm, "input.device", NULL, NULL);
+	}
+}
+
+static void StartStickMouse(void)
+{
+	static int stops_at_exit = 0;
+
+	if(!stops_at_exit)
+	{
+		if(atexit(StopStickMouse) != 0)
+			return;
+		stops_at_exit = 1;
+	}
+	if(!stick_mouse)
+	{
+		stick_mouse = (struct StickMouse *)CallStickMouse((APTR)amiga_AddStickMouse68k,
+			"input.device", "intuition.library", (APTR)amiga_StickMouse68k, "SDL joystick");
+	}
+}
+
+static void SetPortType(int port, ULONG type)
+{
+	struct TagItem tags[2];
+
+	if(LowLevelBase->lib_Version == 40 && LowLevelBase->lib_Revision < 27)
+		return;
+
+	tags[0].ti_Tag  = SJA_Type;
+	tags[0].ti_Data = type;
+	tags[1].ti_Tag  = TAG_END;
+	tags[1].ti_Data = 0;
+	SetJoyPortAttrsA(port, tags);
+}
+
+static ULONG GetPortState(int port)
+{
+	const ULONG bit = 1UL << port;
+
+	if(joy_fresh & bit)
+	{
+		joy_fresh &= ~bit;
+		return joy_state[port];
+	}
+	if(port == AMIGA_MOUSE_PORT && stick_mouse)
+	{
+		return CallStickMouse((APTR)amiga_ReadStick68k, stick_mouse, LowLevelBase, NULL, NULL);
+	}
+	return ReadJoyPort(port);
+}
+
+ULONG amiga_GetJoyPorts(struct JoyRead *joy, struct Window *window)
+{
+	int i;
+
+	for(i = 0; i < AMIGA_JOY_PORTS; i++)
+	{
+		joy->State[i] = 0;
+	}
+	joy->PortMask   = LowLevelBase ? joy_open : 0;
+	joy->StickMouse = stick_mouse;
+	joy->Window     = window;
+	return joy->PortMask;
+}
+
+void amiga_SetJoyStates(const struct JoyRead *joy)
+{
+	int i;
+
+	for(i = 0; i < AMIGA_JOY_PORTS; i++)
+	{
+		if(joy->PortMask & (1UL << i))
+			joy_state[i] = joy->State[i];
+	}
+	joy_fresh = joy->PortMask & joy_open;
+}
 
 int SDL_SYS_JoystickInit(void)
 {
-	int numjoysticks = 0;
-	unsigned long joyflag = 0L;
+	static const int ports[AMIGA_JOY_PORTS] = { AMIGA_JOYSTICK_PORT, AMIGA_MOUSE_PORT };
+	int i;
 
 	D(bug("SDL_SYS_JoystickInit()\n"));
 
@@ -145,25 +221,21 @@ int SDL_SYS_JoystickInit(void)
 	{
 		if (LowLevelBase || (LowLevelBase = OpenLibrary("lowlevel.library",37)))
 		{
-			numjoysticks = 0;
+			joy_count = 0;
 
-			while (numjoysticks < MAX_JOYSTICKS)
+			for(i = 0; i < AMIGA_JOY_PORTS; i++)
 			{
-				int index = PortIndex(numjoysticks);
-				joyflag = ReadJoyPort(index);
+				const ULONG type = ReadJoyPort(ports[i]) & JP_TYPE_MASK;
 
-				if((joyflag&JP_TYPE_MASK) == JP_TYPE_NOTAVAIL)
+				if(type != JP_TYPE_NOTAVAIL && type != JP_TYPE_MOUSE)
 				{
-					break;
+					joy_port[joy_count] = ports[i];
+					joy_is_pad[joy_count] = (type == JP_TYPE_GAMECTLR);
+					joy_count++;
 				}
+			}
 
-				numjoysticks++;
-			}			
-
-			//free((void *)SDL_JoyNames);
-			//SDL_JoyNames = malloc(numjoysticks * MAX_JOY_NAME);
-
-			return numjoysticks;
+			return joy_count;
 		}
 		else
 		{
@@ -185,40 +257,9 @@ const char *SDL_SYS_JoystickName(int index)
 
 	D(bug("SDL_SYS_JoystickName()\n"));
 
-	if (LowLevelBase && index < MAX_JOYSTICKS /* && SDL_JoyNames */ )
+	if (LowLevelBase && index >= 0 && index < joy_count)
 	{
-		unsigned long joyflag;
-
-		joyflag = ReadJoyPort(PortIndex(index));
-
-		if (!(joyflag&JP_TYPE_MASK) == JP_TYPE_NOTAVAIL)
-		{
-			const char *type;
-
-			switch (joyflag & JP_TYPE_MASK)
-			{
-				case JP_TYPE_GAMECTLR:
-					type ="a Game Controller";
-					break;
-
-				case JP_TYPE_MOUSE:
-					type ="a Mouse";
-					break;
-
-				case JP_TYPE_JOYSTK:
-					type ="a Joystick";
-					break;
-
-				default:
-				case JP_TYPE_UNKNOWN:
-					type ="an unknown device";
-					break;
-			}
-
-			name = &SDL_JoyNames[index * MAX_JOY_NAME];
-
-			D(bug("Port %ld is %s", index, type));
-		}
+		name = joy_is_pad[index] ? "Amiga CD32 pad" : "Amiga joystick";
 	}
 	else
 	{
@@ -236,7 +277,7 @@ const char *SDL_SYS_JoystickName(int index)
 
 int SDL_SYS_JoystickOpen(SDL_Joystick *joystick)
 {
-	unsigned long temp;
+	struct joystick_hwdata *dev;
 
 	D(bug("SDL_SYS_JoystickOpen()"));
 	D(bug("Opening joystick %ld\n", joystick->index));
@@ -250,7 +291,12 @@ int SDL_SYS_JoystickOpen(SDL_Joystick *joystick)
 		}
 	}
 
-	myjoydata = SDL_malloc(sizeof(struct JoyData)*MAX_JOYSTICKS);
+	if(joystick->index >= joy_count)
+	{
+		SDL_SetError("No joystick available with that index");
+		return -1;
+	}
+
 	joystick->hwdata = (struct joystick_hwdata *) malloc(sizeof(*joystick->hwdata));
 
 	if ( joystick->hwdata == NULL )
@@ -259,46 +305,27 @@ int SDL_SYS_JoystickOpen(SDL_Joystick *joystick)
 		return -1;
 	}
 
-	SetJoyPortAttrs(PortIndex(joystick->index), SJA_Type, SJA_TYPE_GAMECTLR, TAG_END);
+	dev = joystick->hwdata;
+	dev->joystate = 0L;
+	dev->port     = joy_port[joystick->index];
+	dev->is_pad   = ((ReadJoyPort(dev->port) & JP_TYPE_MASK) == JP_TYPE_GAMECTLR);
 
-	temp = ReadJoyPort(PortIndex(joystick->index));
-
-	if((temp & JP_TYPE_MASK)==JP_TYPE_GAMECTLR)
+	if(dev->port != AMIGA_MOUSE_PORT || dev->is_pad)
 	{
-		joystick->nbuttons = 7;
-		joystick->nhats = 1;
+		SetPortType(dev->port, dev->is_pad ? SJA_TYPE_GAMECTLR : SJA_TYPE_JOYSTK);
 	}
-	else if((temp & JP_TYPE_MASK) == JP_TYPE_JOYSTK)
+	if(dev->port == AMIGA_MOUSE_PORT)
 	{
-		joystick->nbuttons = 3;
-		joystick->nhats = 1;
-	}
-	else if((temp & JP_TYPE_MASK) == JP_TYPE_MOUSE)
-	{
-		joystick->nbuttons = 3;
-		joystick->nhats = 0;
-	}
-	else if((temp & JP_TYPE_MASK) == JP_TYPE_UNKNOWN)
-	{
-		joystick->nbuttons = 3;
-		joystick->nhats = 1;
-	}
-	else if((temp & JP_TYPE_MASK) == JP_TYPE_NOTAVAIL)
-	{
-		joystick->nbuttons = 0;
-		joystick->nhats = 0;
+		StartStickMouse();
 	}
 
+	joystick->nbuttons = dev->is_pad ? PAD_BUTTONS : JOYSTICK_BUTTONS;
+	joystick->nhats = 1;
 	joystick->nballs = 0;
-	joystick->naxes = 2; /* FIXME: even for JP_TYPE_NOTAVAIL ? */
-	joystick->hwdata->joystate = 0L;
-#ifndef NO_LOWLEVEL_EXT
-	joystick->hwdata->joystate_ext = 0L;
-	joystick->hwdata->supports_analog = 0;
+	joystick->naxes = 2;
 
-	if (LowLevelBase->lib_Version > 50 || (LowLevelBase->lib_Version >= 50 && LowLevelBase->lib_Revision >= 17))
-		joystick->hwdata->supports_analog = 1;
-#endif
+	joy_fresh &= ~(1UL << dev->port);
+	joy_open |= 1UL << dev->port;
 
 	return 0;
 }
@@ -310,10 +337,8 @@ int SDL_SYS_JoystickOpen(SDL_Joystick *joystick)
  */
 void SDL_SYS_JoystickUpdate(SDL_Joystick *joystick)
 {
-	ULONG data = myjoydata[joystick->index].data_norm;
-#ifndef NO_LOWLEVEL_EXT
-	ULONG data_ext;
-#endif
+	struct joystick_hwdata *dev = joystick->hwdata;
+	ULONG data, type;
 	int	i;
 
 	D(bug("SDL_SYS_JoystickUpdate()\n"));
@@ -328,10 +353,20 @@ void SDL_SYS_JoystickUpdate(SDL_Joystick *joystick)
 		}
 	}
 
-#ifndef NO_LOWLEVEL_EXT
-	if (joystick->hwdata->supports_analog)
-		data_ext = myjoydata[joystick->index].data_ext;
-#endif
+	data = GetPortState(dev->port);
+	type = data & JP_TYPE_MASK;
+
+	if(type == JP_TYPE_NOTAVAIL)
+	{
+		return;
+	}
+	if(dev->port == AMIGA_MOUSE_PORT && !dev->is_pad)
+	{
+		if(!stick_mouse || (type != JP_TYPE_JOYSTK && type != JP_TYPE_GAMECTLR))
+		{
+			data = 0;
+		}
+	}
 
 	/* only send an event when something changed */
 
@@ -365,27 +400,6 @@ void SDL_SYS_JoystickUpdate(SDL_Joystick *joystick)
 	}
 
 	/* axes */
-#ifndef NO_LOWLEVEL_EXT
-	if (joystick->hwdata->supports_analog && data_ext & JP_TYPE_ANALOGUE)
-	{
-		if((joystick->hwdata->joystate_ext & JP_XAXIS_MASK) != (data_ext & JP_XAXIS_MASK))
-		{
-			Sint16 value;
-
-			value = (data_ext & JP_XAXIS_MASK) * 2*32767 / 255 - 32767;
-			SDL_PrivateJoystickAxis(joystick, 0, value);
-		}
-
-		if((joystick->hwdata->joystate_ext & JP_YAXIS_MASK) != (data_ext & JP_YAXIS_MASK))
-		{
-			Sint16 value;
-
-			value = ((data_ext & JP_YAXIS_MASK)>>8) * 2*32767 / 255 - 32767;
-			SDL_PrivateJoystickAxis(joystick, 1, value);
-		}
-	}
-	else
-#endif
 	{
 		if((joystick->hwdata->joystate & (JPF_JOY_DOWN|JPF_JOY_UP)) != (data & (JPF_JOY_DOWN|JPF_JOY_UP)))
 		{
@@ -435,12 +449,6 @@ void SDL_SYS_JoystickUpdate(SDL_Joystick *joystick)
 	{
 		if( (data & joybut[i]) )
 		{
-			if(i == 1)
-			{
-//#warning WTF?
-				data &= ~(joybut[2]);
-			}
-
 			if(!(joystick->hwdata->joystate & joybut[i]))
 			{
 				SDL_PrivateJoystickButton(joystick, i, SDL_PRESSED);
@@ -453,9 +461,6 @@ void SDL_SYS_JoystickUpdate(SDL_Joystick *joystick)
 	}
 
 	joystick->hwdata->joystate = data;
-#ifndef NO_LOWLEVEL_EXT
-	joystick->hwdata->joystate_ext = data_ext;
-#endif
 }
 
 /* Function to close a joystick after use */
@@ -463,19 +468,22 @@ void SDL_SYS_JoystickClose(SDL_Joystick *joystick)
 {
 	D(bug("SDL_SYS_JoystickClose()\n"));
 
-	if(LowLevelBase)	/* ne to reinitialize */
-	{
-		SetJoyPortAttrs(PortIndex(joystick->index), SJA_Type, SJA_TYPE_AUTOSENSE, TAG_END);
-	}
+	struct joystick_hwdata *dev = joystick->hwdata;
 
-	if(joystick->hwdata)
+	if(dev)
 	{
-		free(joystick->hwdata);
-	}
-	if(myjoydata)
-	{
-		free(myjoydata);
-		myjoydata = NULL;
+		joy_open &= ~(1UL << dev->port);
+		joy_fresh &= ~(1UL << dev->port);
+		if(dev->port == AMIGA_MOUSE_PORT)
+		{
+			StopStickMouse();
+		}
+		if(LowLevelBase && (dev->port != AMIGA_MOUSE_PORT || dev->is_pad))
+		{
+			SetPortType(dev->port, SJA_TYPE_AUTOSENSE);
+		}
+		free(dev);
+		joystick->hwdata = NULL;
 	}
 	return;
 }
@@ -487,10 +495,12 @@ void SDL_SYS_JoystickQuit(void)
 
 	if(LowLevelBase)
 	{
+		StopStickMouse();
+		joy_open = 0;
+		joy_fresh = 0;
+		joy_count = 0;
 		CloseLibrary(LowLevelBase);
-		//free((char *)SDL_JoyNames);
 		LowLevelBase = NULL;
-		//SDL_JoyNames = NULL;
 		SDL_numjoysticks = 0;
 	}
 

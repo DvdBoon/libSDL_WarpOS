@@ -27,6 +27,8 @@ static char rcsid =
 
 #include "SDL_cgxvideo.h"
 
+#define AMIGA_DELTA_QUEUE 100
+
 /* Functions to be exported */
 extern void amiga_FreeWMCursor(_THIS, WMcursor *cursor);
 extern WMcursor *amiga_CreateWMCursor(_THIS,

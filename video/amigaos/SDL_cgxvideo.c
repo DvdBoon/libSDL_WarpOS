@@ -835,6 +835,7 @@ int CGX_CreateWindow(_THIS, SDL_Surface *screen,
 	/* Create (or use) the X11 display window */
 
 	ULONG idcmp = IDCMP_RAWKEY|IDCMP_MOUSEBUTTONS|IDCMP_MOUSEMOVE;
+	ULONG queue = mouse_relative ? AMIGA_DELTA_QUEUE : DEFAULTMOUSEQUEUE;
 
 	if (mouse_relative)
 	{
@@ -847,6 +848,7 @@ int CGX_CreateWindow(_THIS, SDL_Surface *screen,
 				SDL_Window = OpenWindowTags(NULL,WA_Width,w,WA_Height,h,
 								WA_Flags,WFLG_ACTIVATE|WFLG_RMBTRAP|WFLG_BORDERLESS|WFLG_BACKDROP|WFLG_REPORTMOUSE,
 								WA_IDCMP,idcmp,
+								WA_MouseQueue,queue,
 								WA_CustomScreen,(ULONG)SDL_Display,
 								TAG_DONE);
 
@@ -865,6 +867,7 @@ int CGX_CreateWindow(_THIS, SDL_Surface *screen,
 								((flags&SDL_NOFRAME) ? 0 : (WFLG_DEPTHGADGET|WFLG_CLOSEGADGET|WFLG_DRAGBAR |
 								((flags&SDL_RESIZABLE) ? WFLG_SIZEGADGET|WFLG_SIZEBBOTTOM : 0))),
 								WA_IDCMP,idcmp|IDCMP_CLOSEWINDOW|IDCMP_NEWSIZE|IDCMP_ACTIVEWINDOW|IDCMP_INACTIVEWINDOW,
+								WA_MouseQueue,queue,
 								WA_PubScreen,(ULONG)SDL_Display,
 								WA_GimmeZeroZero, gzz,
 								TAG_DONE);
@@ -1310,7 +1313,7 @@ static void CGX_UpdateMouse(_THIS)
 	else
 	{
 		if(	SDL_Display->MouseX>=(SDL_Window->LeftEdge+SDL_Window->BorderLeft) && SDL_Display->MouseX<(SDL_Window->LeftEdge+SDL_Window->Width-SDL_Window->BorderRight) &&
-			SDL_Display->MouseY>=(SDL_Window->TopEdge+SDL_Window->BorderLeft) && SDL_Display->MouseY<(SDL_Window->TopEdge+SDL_Window->Height-SDL_Window->BorderBottom)
+			SDL_Display->MouseY>=(SDL_Window->TopEdge+SDL_Window->BorderTop) && SDL_Display->MouseY<(SDL_Window->TopEdge+SDL_Window->Height-SDL_Window->BorderBottom)
 			)
 		{
 			SDL_PrivateAppActive(1, SDL_APPMOUSEFOCUS);

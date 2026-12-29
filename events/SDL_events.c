@@ -364,12 +364,31 @@ int SDL_PeepEvents(SDL_Event *events, int numevents, SDL_eventaction action,
 	return(used);
 }
 
+#if defined(WARPUP)
+#define SDL_PUMP_AGAIN	5
+
+static Uint32 SDL_LastPump = 0;
+
+static int SDL_TakeWaitingEvent(SDL_Event *event)
+{
+	if ( SDL_EventQ.head == SDL_EventQ.tail )
+		return(0);
+	if ( !SDL_EventThread && (SDL_GetTicks()-SDL_LastPump) >= SDL_PUMP_AGAIN )
+		return(0);
+	return(SDL_PeepEvents(event, 1, SDL_GETEVENT, SDL_ALLEVENTS) > 0);
+}
+#endif
+
 /* Run the system dependent event loops */
 void SDL_PumpEvents(void)
 {
 	if ( !SDL_EventThread ) {
 		SDL_VideoDevice *video = current_video;
 		SDL_VideoDevice *this  = current_video;
+
+#if defined(WARPUP)
+		SDL_LastPump = SDL_GetTicks();
+#endif
 
 		/* Get events from the video subsystem */
 		if ( video ) {
@@ -392,6 +411,10 @@ void SDL_PumpEvents(void)
 
 int SDL_PollEvent (SDL_Event *event)
 {
+#if defined(WARPUP)
+	if ( SDL_TakeWaitingEvent(event) )
+		return 1;
+#endif
 	SDL_PumpEvents();
 
 	/* We can't return -1, just return 0 (no event) on error */
@@ -402,6 +425,10 @@ int SDL_PollEvent (SDL_Event *event)
 
 int SDL_WaitEvent (SDL_Event *event)
 {
+#if defined(WARPUP)
+	if ( SDL_TakeWaitingEvent(event) )
+		return 1;
+#endif
 	while ( 1 ) {
 		SDL_PumpEvents();
 		switch(SDL_PeepEvents(event, 1, SDL_GETEVENT, SDL_ALLEVENTS)) {

@@ -46,8 +46,9 @@ static char rcsid =
 
 #include "SDL_amigaevents_c.h"
 #include "SDL_amigamouse_c.h"
+#include "../../joystick/amiga/SDL_amigajoy.h"
 
-extern struct JoyData *myjoydata;
+#define MAX_MESSAGES 50
 
 /* The translation tables from an Amiga keysym to a SDL keysym */
 static SDLKey MISC_keymap[256];
@@ -66,6 +67,30 @@ static int amiga_GetButton(int code)
 		default:
 			return SDL_BUTTON_LEFT;
 	}
+}
+
+static void amiga_MouseButton(_THIS, Uint8 state, Uint8 button, int grabbed, int x, int y)
+{
+	x -= SDL_Window->BorderLeft;
+	y -= SDL_Window->BorderTop;
+
+	if (state == SDL_PRESSED)
+	{
+		const int w = SDL_Window->Width - SDL_Window->BorderLeft - SDL_Window->BorderRight;
+		const int h = SDL_Window->Height - SDL_Window->BorderTop - SDL_Window->BorderBottom;
+
+		if (!grabbed && !mouse_relative && (x < 0 || y < 0 || x >= w || y >= h))
+			return;
+	}
+	else if (!(SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(button)))
+	{
+		return;
+	}
+
+	if (SDL_VideoSurface && !mouse_relative)
+		SDL_PrivateMouseMotion(0, 0, x, y);
+
+	SDL_PrivateMouseButton(state, button, 0, 0);
 }
 
 static int amiga_DispatchEvent(_THIS, struct MsgStruct event)
@@ -134,20 +159,20 @@ static int amiga_DispatchEvent(_THIS, struct MsgStruct event)
 
 			if(!(code&IECODE_UP_PREFIX))
 			{
-				SDL_PrivateMouseButton(SDL_PRESSED, amiga_GetButton(code), 0, 0);
+				amiga_MouseButton(this, SDL_PRESSED, amiga_GetButton(code), 0, mousex, mousey);
 			}
 		 		/* Mouse button release? */
 			else
 			{
 				code&=~IECODE_UP_PREFIX;
-				SDL_PrivateMouseButton(SDL_RELEASED, amiga_GetButton(code), 0, 0);
+				amiga_MouseButton(this, SDL_RELEASED, amiga_GetButton(code), 0, mousex, mousey);
 			}
 			break;
 		   
 	    case IDCMP_RAWKEY:
 
 		    	/* Key press? */
-			if ((qualifier && IEQUALIFIER_LALT) && (qualifier && IEQUALIFIER_CONTROL) && (code == 0x25))
+			if ((qualifier & IEQUALIFIER_LALT) && (qualifier & IEQUALIFIER_CONTROL) && (code == 0x25))
 			{
 				extern int skipframe,toggle;
 				
@@ -162,28 +187,28 @@ static int amiga_DispatchEvent(_THIS, struct MsgStruct event)
 			{
 				case 0x200	:
 				{
-					SDL_PrivateMouseButton(SDL_PRESSED, SDL_BUTTON_LEFT, 0, 0);
+					amiga_MouseButton(this, SDL_PRESSED, SDL_BUTTON_LEFT, 1, mousex, mousey);
 					return(posted);
 
 				}
 
 				case 0x201	:
 				{
-					SDL_PrivateMouseButton(SDL_RELEASED, SDL_BUTTON_LEFT, 0, 0);
+					amiga_MouseButton(this, SDL_RELEASED, SDL_BUTTON_LEFT, 1, mousex, mousey);
 					return(posted);
 
 				}
 
 				case 0x202	:
 				{
-					SDL_PrivateMouseButton(SDL_PRESSED, SDL_BUTTON_RIGHT, 0, 0);
+					amiga_MouseButton(this, SDL_PRESSED, SDL_BUTTON_RIGHT, 1, mousex, mousey);
 					return(posted);
 
 				}
 
 				case 0x203	:
 				{
-					SDL_PrivateMouseButton(SDL_RELEASED, SDL_BUTTON_RIGHT, 0, 0);
+					amiga_MouseButton(this, SDL_RELEASED, SDL_BUTTON_RIGHT, 1, mousex, mousey);
 					return(posted);
 
 				}
@@ -252,7 +277,7 @@ static int amiga_DispatchEvent(_THIS, struct MsgStruct event)
 
 					amiga_TranslateKey(code & ~IECODE_UP_PREFIX, qualifier, &keysym, rawkey, rawkeyuni);
 
-					if (code > 0x7f || !this->hidden->oldkey || this->hidden->oldkey != keysym.sym)
+					if (code > 0x7f || !(qualifier & IEQUALIFIER_REPEAT))
 					{
 						this->hidden->oldkey = code > 0x7f ? 0 : keysym.sym;
 						SDL_PrivateKeyboard(code > 0x7f ? SDL_RELEASED : SDL_PRESSED, &keysym);
@@ -295,7 +320,7 @@ static int amiga_DispatchEvent(_THIS, struct MsgStruct event)
 	return(posted);
 }
 
-int Sys_GetEvents(void *port, void *msgarray, int arraysize){
+static int Sys_GetEvents(void *port, void *msgarray, int arraysize, struct JoyRead *joy){
      extern int GetMessages68k();
      struct PPCArgs args;
      args.PP_Code = (APTR)GetMessages68k;
@@ -305,7 +330,7 @@ int Sys_GetEvents(void *port, void *msgarray, int arraysize){
      args.PP_StackSize = 0;
      args.PP_Regs[PPREG_A0] = (ULONG)msgarray;
      args.PP_Regs[PPREG_A1] = (ULONG)port;
-     args.PP_Regs[PPREG_A2] = (ULONG)myjoydata;
+     args.PP_Regs[PPREG_A2] = (ULONG)joy;
      args.PP_Regs[PPREG_A3] = (ULONG)SDL_TranslateUNICODE;
 
      args.PP_Regs[PPREG_D0] = arraysize;
@@ -314,17 +339,28 @@ int Sys_GetEvents(void *port, void *msgarray, int arraysize){
 }
 void amiga_PumpEvents(_THIS)
 {
-	int i;
-	struct MsgStruct events[50];
+	int i, messages, ports;
+	struct MsgStruct events[MAX_MESSAGES];
+	struct JoyRead joy;
 	if ((!SDL_Window) || (!SDL_Window->UserPort))
 		return;
 
-	int messages = Sys_GetEvents(SDL_Window->UserPort, events, 50);
+	ports = amiga_GetJoyPorts(&joy, SDL_Window) != 0;
+	do
+	{
+		messages = Sys_GetEvents(SDL_Window->UserPort, events, MAX_MESSAGES, ports ? &joy : NULL);
+		if (ports)
+		{
+			amiga_SetJoyStates(&joy);
+			ports = 0;
+		}
 
-        for (i=0; i<messages; i++)
-        {
-		amiga_DispatchEvent(this, events[i]);
+		for (i=0; i<messages && SDL_Window; i++)
+		{
+			amiga_DispatchEvent(this, events[i]);
+		}
 	}
+	while (messages == MAX_MESSAGES && SDL_Window && SDL_Window->UserPort);
 }
 
 struct Library *KeymapBase;
@@ -370,6 +406,9 @@ void amiga_InitOSKeymap(_THIS)
 	MISC_keymap[112] = SDLK_HOME;
 	MISC_keymap[113] = SDLK_END;
 	MISC_keymap[108] = SDLK_PRINT;
+	MISC_keymap[107] = SDLK_MENU;
+	MISC_keymap[109] = SDLK_PRINT;
+	MISC_keymap[110] = SDLK_PAUSE;
 
 	MISC_keymap[90] = SDLK_PAGEUP;
 	MISC_keymap[91] = SDLK_PAGEDOWN;
