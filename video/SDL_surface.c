@@ -28,6 +28,9 @@
 #include "SDL_RLEaccel_c.h"
 #include "SDL_pixels_c.h"
 #include "SDL_leaks.h"
+#ifdef WARPUP
+#include "amigaos/SDL_ppcblit.h"
+#endif
 
 
 /* Public routines */
@@ -130,7 +133,11 @@ SDL_Surface * SDL_CreateRGBSurface (Uint32 flags,
 				return(NULL);
 			}
 			/* This is important for bitmaps */
+#ifdef WARPUP
+			PPC_Clear(surface->pixels, surface->h*surface->pitch);
+#else
 			SDL_memset(surface->pixels, 0, surface->h*surface->pitch);
+#endif
 		}
 	}
 
@@ -602,6 +609,12 @@ int SDL_FillRect(SDL_Surface *dst, SDL_Rect *dstrect, Uint32 color)
 	}
 	row = (Uint8 *)dst->pixels+dstrect->y*dst->pitch+
 			dstrect->x*dst->format->BytesPerPixel;
+#ifdef WARPUP
+	if ( PPC_Fill(dst, row, dstrect->w, dstrect->h, color) ) {
+		SDL_UnlockSurface(dst);
+		return(0);
+	}
+#endif
 	if ( dst->format->palette || (color == 0) ) {
 		x = dstrect->w*dst->format->BytesPerPixel;
 		if ( !color && !((uintptr_t)row&3) && !(x&3) && !(dst->pitch&3) ) {

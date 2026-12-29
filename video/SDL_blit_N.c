@@ -25,6 +25,9 @@
 #include "SDL_endian.h"
 #include "SDL_cpuinfo.h"
 #include "SDL_blit.h"
+#ifdef WARPUP
+#include "amigaos/SDL_ppcblit.h"
+#endif
 
 /* Functions to blit from N-bit surfaces to other surfaces */
 
@@ -991,6 +994,12 @@ static void Blit_RGB888_RGB555(SDL_BlitInfo *info)
 	Uint16 *dst;
 	int srcskip, dstskip;
 
+#ifdef WARPUP
+	if ( PPC_Pack555(info) ) {
+		return;
+	}
+#endif
+
 	/* Set up some basic variables */
 	width = info->d_width;
 	height = info->d_height;
@@ -1110,6 +1119,12 @@ static void Blit_RGB888_RGB565(SDL_BlitInfo *info)
 	Uint32 *src;
 	Uint16 *dst;
 	int srcskip, dstskip;
+
+#ifdef WARPUP
+	if ( PPC_Pack565(info) ) {
+		return;
+	}
+#endif
 
 	/* Set up some basic variables */
 	width = info->d_width;
@@ -2002,6 +2017,12 @@ static void Blit4to4MaskAlpha(SDL_BlitInfo *info)
 		/* RGB->RGBA, SET_ALPHA */
 		Uint32 mask = (srcfmt->alpha >> dstfmt->Aloss) << dstfmt->Ashift;
 
+#ifdef WARPUP
+		if ( PPC_CopyMasked(info, 0xFFFFFFFF, mask) ) {
+			return;
+		}
+#endif
+
 		while ( height-- ) {
 			DUFFS_LOOP(
 			{
@@ -2016,6 +2037,12 @@ static void Blit4to4MaskAlpha(SDL_BlitInfo *info)
 	} else {
 		/* RGBA->RGB, NO_ALPHA */
 		Uint32 mask = srcfmt->Rmask | srcfmt->Gmask | srcfmt->Bmask;
+
+#ifdef WARPUP
+		if ( PPC_CopyMasked(info, mask, 0) ) {
+			return;
+		}
+#endif
 
 		while ( height-- ) {
 			DUFFS_LOOP(
@@ -2044,6 +2071,12 @@ static void BlitNtoN(SDL_BlitInfo *info)
 	SDL_PixelFormat *dstfmt = info->dst;
 	int dstbpp = dstfmt->BytesPerPixel;
 	unsigned alpha = dstfmt->Amask ? srcfmt->alpha : 0;
+
+#ifdef WARPUP
+	if ( PPC_Convert(info, 0, 0) ) {
+		return;
+	}
+#endif
 
 	while ( height-- ) {
 		DUFFS_LOOP(
@@ -2076,6 +2109,12 @@ static void BlitNtoNCopyAlpha(SDL_BlitInfo *info)
 	SDL_PixelFormat *dstfmt = info->dst;
 	int dstbpp = dstfmt->BytesPerPixel;
 	int c;
+
+#ifdef WARPUP
+	if ( PPC_Convert(info, 1, 0) ) {
+		return;
+	}
+#endif
 
 	/* FIXME: should map alpha to [0..255] correctly! */
 	while ( height-- ) {
@@ -2202,6 +2241,12 @@ static void BlitNtoNKey(SDL_BlitInfo *info)
 	unsigned alpha = dstfmt->Amask ? srcfmt->alpha : 0;
 	Uint32 rgbmask = ~srcfmt->Amask;
 
+#ifdef WARPUP
+	if ( PPC_Convert(info, 0, 1) ) {
+		return;
+	}
+#endif
+
 	/* Set up some basic variables */
 	ckey &= rgbmask;
 
@@ -2244,6 +2289,12 @@ static void BlitNtoNKeyCopyAlpha(SDL_BlitInfo *info)
 	Uint8 dstbpp;
 	Uint32 Pixel;
 	unsigned sR, sG, sB, sA;
+
+#ifdef WARPUP
+	if ( PPC_Convert(info, 1, 1) ) {
+		return;
+	}
+#endif
 
 	/* Set up some basic variables */
 	srcbpp = srcfmt->BytesPerPixel;

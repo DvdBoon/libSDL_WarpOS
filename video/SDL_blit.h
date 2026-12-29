@@ -40,6 +40,9 @@ typedef struct {
 	SDL_PixelFormat *src;
 	Uint8 *table;
 	SDL_PixelFormat *dst;
+#ifdef WARPUP
+	int d_plain;
+#endif
 } SDL_BlitInfo;
 
 /* The type definition for the low level blit functions */

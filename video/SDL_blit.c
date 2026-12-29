@@ -26,6 +26,9 @@
 #include "SDL_blit.h"
 #include "SDL_RLEaccel_c.h"
 #include "SDL_pixels_c.h"
+#ifdef WARPUP
+#include "amigaos/SDL_ppcblit.h"
+#endif
 
 #if defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__)) && SDL_ASSEMBLY_ROUTINES
 #define MMX_ASMBLIT
@@ -91,6 +94,9 @@ static int SDL_SoftBlit(SDL_Surface *src, SDL_Rect *srcrect,
 		info.src = src->format;
 		info.table = src->map->table;
 		info.dst = dst->format;
+#ifdef WARPUP
+		info.d_plain = PPC_PLAIN_MEMORY(dst);
+#endif
 		RunBlit = src->map->sw_data->blit;
 
 		/* Run the actual software blit */
@@ -164,6 +170,12 @@ static void SDL_BlitCopy(SDL_BlitInfo *info)
 	dst = info->d_pixels;
 	srcskip = w+info->s_skip;
 	dstskip = w+info->d_skip;
+
+#ifdef WARPUP
+	if ( PPC_Copy(info) ) {
+		return;
+	}
+#endif
 
 #ifdef SSE_ASMBLIT
 	if(SDL_HasSSE())
