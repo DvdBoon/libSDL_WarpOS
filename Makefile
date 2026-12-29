@@ -78,7 +78,7 @@ M68KDEFINES = -DWARPUP -DWARPOS -DNO_AMIGADEBUG
 M68K_FALLBACK_INC ?= /mnt/d/amiga-gcc/m68k-amigaos/ndk-include
 M68KFLAGS = -O2 -fno-leading-underscore -I. -Iinclude -Iinclude/SDL -Ivideo/amigaos -idirafter $(M68K_FALLBACK_INC)
 
-CFLAGS = -mrelocatable -I$(SDK)/os-includeppc -I$(SDK)/include -maltivec -I. -I../include -I./include/ -I./include/SDL -O2 -fomit-frame-pointer
+CFLAGS = -mrelocatable -I$(SDK)/os-includeppc -I$(SDK)/include -maltivec -fno-tree-vectorize -I. -I../include -I./include/ -I./include/SDL -O2 -fomit-frame-pointer
 GCCDEFINES = -DNO_AMIGADEBUG -DWARPOS -DSDL_ALTIVEC_COPY -DSDL_ALTIVEC_BLITTERS
 
 GOBJS = audio/SDL_audio.o audio/SDL_audiocvt.o audio/SDL_mixer.o audio/SDL_wave.o audio/amigaos/SDL_ahiaudio.o \
